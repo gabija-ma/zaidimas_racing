@@ -34,6 +34,7 @@ void SFMLGame::LoadResources()
 	{
 		executablePath.resize(pathLength);
 		const std::filesystem::path executableDirectory = std::filesystem::path(executablePath).parent_path();
+		saveFile = executableDirectory / "racing_data.txt";
 		assetDirectories.push_back(executableDirectory / "assets");
 		assetDirectories.push_back(executableDirectory.parent_path() / "zaidimas_racing" / "assets");
 	}
@@ -96,6 +97,15 @@ void SFMLGame::LoadResources()
 	{
 		throw std::runtime_error("Aplanke assets reikia bent car1.png ir obs1.png failu.");
 	}
+
+	if (saveFile.empty())
+	{
+		saveFile = assetDirectory.parent_path() / "racing_data.txt";
+	}
+	ownedCars.assign(carTextures.size(), false);
+	ownedCars[0] = true;
+	LoadWallet();
+
 	if (!carTextures.empty())
 	{
 		carSprite.setTexture(carTextures.front());
@@ -111,7 +121,7 @@ void SFMLGame::LoadResources()
 
 void SFMLGame::LoadHighScore()
 {
-	std::ifstream input("highscore.txt");
+	std::ifstream input(saveFile.parent_path() / "highscore.txt");
 	if (input)
 	{
 		input >> highScore;
@@ -124,10 +134,80 @@ void SFMLGame::LoadHighScore()
 
 void SFMLGame::SaveHighScore()
 {
-	std::ofstream output("highscore.txt", std::ios::trunc);
+	std::ofstream output(saveFile.parent_path() / "highscore.txt", std::ios::trunc);
 	if (output)
 	{
 		output << highScore;
+	}
+}
+
+void SFMLGame::LoadWallet()
+{
+	std::ifstream input(saveFile);
+	if (!input)
+	{
+		return;
+	}
+
+	input >> walletCoins;
+	if (!input || walletCoins < 0)
+	{
+		walletCoins = 0;
+		return;
+	}
+
+	for (std::size_t car = 0; car < ownedCars.size(); ++car)
+	{
+		int owned = 0;
+		if (!(input >> owned))
+		{
+			break;
+		}
+		ownedCars[car] = car == 0 || owned != 0;
+	}
+}
+
+void SFMLGame::SaveWallet() const
+{
+	std::ofstream output(saveFile, std::ios::trunc);
+	if (!output)
+	{
+		throw std::runtime_error("Nepavyko issaugoti coins ir masinu duomenu.");
+	}
+
+	output << walletCoins << '\n';
+	for (bool owned : ownedCars)
+	{
+		output << (owned ? 1 : 0) << ' ';
+	}
+}
+
+bool SFMLGame::SpendCoins(int amount)
+{
+	if (walletCoins < amount)
+	{
+		return false;
+	}
+
+	walletCoins -= amount;
+	SaveWallet();
+	return true;
+}
+
+void SFMLGame::BuySelectedCar()
+{
+	if (shopCar >= ownedCars.size() || ownedCars[shopCar])
+	{
+		return;
+	}
+
+	const int price = static_cast<int>(shopCar) * 10;
+	if (walletCoins >= price)
+	{
+		walletCoins -= price;
+		ownedCars[shopCar] = true;
+		selectedCars[shopPlayer] = shopCar;
+		SaveWallet();
 	}
 }
 
@@ -137,9 +217,27 @@ void SFMLGame::StartGame()
 	players = {};
 	players[0].lane = 1;
 	players[1].lane = 4;
+	roundWins = {};
+	roundNumber = 1;
+	roundWinner = -1;
+	gameOverPlayer = -1;
 	lastSpawnedLanes = { -1, -1 };
 	gameElapsedSeconds = 0.f;
 	objects.clear();
+	clock.restart();
+	spawnClock.restart();
+}
+
+void SFMLGame::StartNextRound()
+{
+	players = {};
+	players[0].lane = 1;
+	players[1].lane = 4;
+	lastSpawnedLanes = { -1, -1 };
+	gameElapsedSeconds = 0.f;
+	objects.clear();
+	++roundNumber;
+	state = State::Playing;
 	clock.restart();
 	spawnClock.restart();
 }
@@ -165,6 +263,14 @@ void SFMLGame::ProcessEvents()
 			{
 				state = State::Menu;
 			}
+			else if (state == State::Shop || state == State::ResetConfirm)
+			{
+				state = State::Menu;
+			}
+			else if (state == State::RoundOver)
+			{
+				state = State::GameOver;
+			}
 			else
 			{
 				window.close();
@@ -184,21 +290,72 @@ void SFMLGame::ProcessEvents()
 			{
 				gameMode = GameMode::Multiplayer;
 			}
+			else if (event.key.code == sf::Keyboard::S)
+			{
+				state = State::Shop;
+				shopPlayer = 0;
+				shopCar = selectedCars[0];
+			}
+			else if (event.key.code == sf::Keyboard::R)
+			{
+				state = State::ResetConfirm;
+			}
 			else if (event.key.code == sf::Keyboard::A)
 			{
-				selectedCars[0] = (selectedCars[0] + carTextures.size() - 1) % carTextures.size();
+				SelectOwnedCar(0, -1);
 			}
 			else if (event.key.code == sf::Keyboard::D)
 			{
-				selectedCars[0] = (selectedCars[0] + 1) % carTextures.size();
+				SelectOwnedCar(0, 1);
 			}
 			else if (gameMode == GameMode::Multiplayer && event.key.code == sf::Keyboard::Left)
 			{
-				selectedCars[1] = (selectedCars[1] + carTextures.size() - 1) % carTextures.size();
+				SelectOwnedCar(1, -1);
 			}
 			else if (gameMode == GameMode::Multiplayer && event.key.code == sf::Keyboard::Right)
 			{
-				selectedCars[1] = (selectedCars[1] + 1) % carTextures.size();
+				SelectOwnedCar(1, 1);
+			}
+		}
+		else if (state == State::Shop)
+		{
+			if (event.key.code == sf::Keyboard::Tab && gameMode == GameMode::Multiplayer)
+			{
+				shopPlayer = 1 - shopPlayer;
+				shopCar = selectedCars[shopPlayer];
+			}
+			else if (event.key.code == sf::Keyboard::A || event.key.code == sf::Keyboard::Left)
+			{
+				shopCar = (shopCar + carTextures.size() - 1) % carTextures.size();
+			}
+			else if (event.key.code == sf::Keyboard::D || event.key.code == sf::Keyboard::Right)
+			{
+				shopCar = (shopCar + 1) % carTextures.size();
+			}
+			else if (event.key.code == sf::Keyboard::B)
+			{
+				BuySelectedCar();
+			}
+			else if (event.key.code == sf::Keyboard::Enter && ownedCars[shopCar])
+			{
+				selectedCars[shopPlayer] = shopCar;
+			}
+		}
+		else if (state == State::ResetConfirm && event.key.code == sf::Keyboard::Enter)
+		{
+			walletCoins = 0;
+			SaveWallet();
+			state = State::Menu;
+		}
+		else if (state == State::RoundOver && event.key.code == sf::Keyboard::Enter)
+		{
+			if (roundNumber < MultiplayerRounds)
+			{
+				StartNextRound();
+			}
+			else
+			{
+				state = State::GameOver;
 			}
 		}
 		else if (state == State::GameOver && event.key.code == sf::Keyboard::Enter)
@@ -213,24 +370,40 @@ void SFMLGame::ProcessEvents()
 				continue;
 			}
 
-			if (event.key.code == sf::Keyboard::A || event.key.code == sf::Keyboard::D)
+			if ((event.key.code == sf::Keyboard::A || event.key.code == sf::Keyboard::D) &&
+				players[0].lives > 0 && players[0].stunTimer <= 0.f && players[0].prankTimer <= 0.f)
 			{
-				Player& player = players[0];
-				if (player.lives > 0 && player.stunTimer <= 0.f)
+				const int direction = event.key.code == sf::Keyboard::A ? -1 : 1;
+				const int nextLane = players[0].lane + direction;
+				if (nextLane >= 0 && nextLane < ActiveLaneCount() &&
+					(gameMode == GameMode::Solo || players[0].lane / SoloLaneCount == nextLane / SoloLaneCount ||
+						SpendCoins(LaneChangeCost)))
 				{
-					player.lane += event.key.code == sf::Keyboard::A ? -1 : 1;
-					player.lane = std::clamp(player.lane, 0, SoloLaneCount - 1);
+					players[0].lane = nextLane;
 				}
 			}
 			else if (gameMode == GameMode::Multiplayer &&
 				(event.key.code == sf::Keyboard::Left || event.key.code == sf::Keyboard::Right))
 			{
 				Player& player = players[1];
-				if (player.lives > 0 && player.stunTimer <= 0.f)
+				if (player.lives > 0 && player.stunTimer <= 0.f && player.prankTimer <= 0.f)
 				{
-					player.lane += event.key.code == sf::Keyboard::Left ? -1 : 1;
-					player.lane = std::clamp(player.lane, SoloLaneCount, MultiplayerLaneCount - 1);
+					const int direction = event.key.code == sf::Keyboard::Left ? -1 : 1;
+					const int nextLane = player.lane + direction;
+					if (nextLane >= 0 && nextLane < MultiplayerLaneCount &&
+						(player.lane / SoloLaneCount == nextLane / SoloLaneCount || SpendCoins(LaneChangeCost)))
+					{
+						player.lane = nextLane;
+					}
 				}
+			}
+			else if (gameMode == GameMode::Multiplayer && event.key.code == sf::Keyboard::Q)
+			{
+				UsePrank(0);
+			}
+			else if (gameMode == GameMode::Multiplayer && event.key.code == sf::Keyboard::RShift)
+			{
+				UsePrank(1);
 			}
 		}
 		else if (state == State::Paused && event.key.code == sf::Keyboard::P)
@@ -262,19 +435,19 @@ float SFMLGame::LaneCenter(int lane) const
 
 float SFMLGame::ObjectSpeed() const
 {
-	const int speedLevel = static_cast<int>(gameElapsedSeconds / 8.f);
-	return std::min(700.f, 220.f + speedLevel * 40.f);
+	const int speedLevel = static_cast<int>(gameElapsedSeconds / 7.f);
+	return std::min(850.f, 340.f + speedLevel * 55.f);
 }
 
 float SFMLGame::SpawnInterval() const
 {
-	const int speedLevel = static_cast<int>(gameElapsedSeconds / 8.f);
-	return std::min(2.5f, 1.1f + speedLevel * 0.2f);
+	const int speedLevel = static_cast<int>(gameElapsedSeconds / 7.f);
+	return std::min(1.35f, 0.78f + speedLevel * 0.08f);
 }
 
 void SFMLGame::SpawnObject()
 {
-	std::uniform_int_distribution<int> kind(0, 4);
+	std::uniform_int_distribution<int> kind(0, 9);
 	std::uniform_int_distribution<std::size_t> obstacle(0, obstacleTextures.size() - 1);
 	const int playerCount = gameMode == GameMode::Multiplayer ? 2 : 1;
 
@@ -298,8 +471,10 @@ void SFMLGame::SpawnObject()
 			object.lane = lane(random);
 		}
 		object.y = -150.f;
-		object.coin = kind(random) == 0;
-		if (!object.coin)
+		const int objectKind = kind(random);
+		object.coin = objectKind == 0 || objectKind == 1;
+		object.boost = objectKind == 2;
+		if (!object.coin && !object.boost)
 		{
 			object.textureIndex = obstacle(random);
 		}
@@ -308,12 +483,64 @@ void SFMLGame::SpawnObject()
 	}
 }
 
+void SFMLGame::SelectOwnedCar(int playerIndex, int direction)
+{
+	std::size_t candidate = selectedCars[playerIndex];
+	for (std::size_t attempt = 0; attempt < carTextures.size(); ++attempt)
+	{
+		candidate = direction < 0
+			? (candidate + carTextures.size() - 1) % carTextures.size()
+			: (candidate + 1) % carTextures.size();
+		if (ownedCars[candidate])
+		{
+			selectedCars[playerIndex] = candidate;
+			return;
+		}
+	}
+}
+
+void SFMLGame::UsePrank(int playerIndex)
+{
+	const int opponentIndex = 1 - playerIndex;
+	if (players[playerIndex].lives <= 0 || players[opponentIndex].lives <= 0 ||
+		players[opponentIndex].prankTimer > 0.f || !SpendCoins(PrankCost))
+	{
+		return;
+	}
+
+	players[opponentIndex].prankTimer = 1.5f;
+}
+
 void SFMLGame::HandleObstacleHit(Player& player)
 {
 	--player.lives;
 	player.stunTimer = 0.45f;
 	player.blinkTimer = 1.2f;
 	player.invulnerability = 1.2f;
+}
+
+void SFMLGame::DrawBoostIcon(float x, float y)
+{
+	sf::CircleShape background(32.f);
+	background.setOrigin(32.f, 32.f);
+	background.setPosition(x, y);
+	background.setFillColor(sf::Color(30, 170, 245));
+	background.setOutlineThickness(4.f);
+	background.setOutlineColor(sf::Color(190, 245, 255));
+	window.draw(background);
+
+	sf::ConvexShape lightning;
+	lightning.setPointCount(7);
+	lightning.setPoint(0, sf::Vector2f(4.f, -25.f));
+	lightning.setPoint(1, sf::Vector2f(19.f, -25.f));
+	lightning.setPoint(2, sf::Vector2f(8.f, -5.f));
+	lightning.setPoint(3, sf::Vector2f(20.f, -5.f));
+	lightning.setPoint(4, sf::Vector2f(-5.f, 26.f));
+	lightning.setPoint(5, sf::Vector2f(0.f, 4.f));
+	lightning.setPoint(6, sf::Vector2f(-11.f, 4.f));
+	lightning.setPosition(x, y);
+	lightning.setFillColor(sf::Color::White);
+	window.draw(lightning);
 }
 
 void SFMLGame::Update()
@@ -330,6 +557,8 @@ void SFMLGame::Update()
 		player.stunTimer = std::max(0.f, player.stunTimer - elapsed);
 		player.blinkTimer = std::max(0.f, player.blinkTimer - elapsed);
 		player.invulnerability = std::max(0.f, player.invulnerability - elapsed);
+		player.boostTimer = std::max(0.f, player.boostTimer - elapsed);
+		player.prankTimer = std::max(0.f, player.prankTimer - elapsed);
 	}
 
 	for (GameObject& object : objects)
@@ -349,14 +578,14 @@ void SFMLGame::Update()
 			}
 
 			const float noseX = LaneCenter(player.lane);
-			const float noseY = PlayerCarY;
+			const float noseY = PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f);
 			bool noseTouchedObject = false;
-			if (it->coin)
+			if (it->coin || it->boost)
 			{
-				const float coinRadius = coinSprite.getGlobalBounds().width * 0.5f;
+				const float pickupRadius = it->boost ? 32.f : coinSprite.getGlobalBounds().width * 0.5f;
 				const float dx = noseX - LaneCenter(it->lane);
-				const float dy = noseY - (it->y + coinRadius);
-				noseTouchedObject = dx * dx + dy * dy <= coinRadius * coinRadius;
+				const float dy = noseY - (it->y + pickupRadius);
+				noseTouchedObject = dx * dx + dy * dy <= pickupRadius * pickupRadius;
 			}
 			else if (player.invulnerability <= 0.f)
 			{
@@ -370,7 +599,14 @@ void SFMLGame::Update()
 				if (it->coin)
 				{
 					++player.coins;
+					++walletCoins;
 					player.score += 10;
+					SaveWallet();
+				}
+				else if (it->boost)
+				{
+					player.boostTimer = 6.f;
+					player.score += 25;
 				}
 				else
 				{
@@ -391,10 +627,11 @@ void SFMLGame::Update()
 		}
 	}
 
+	const float safeObjectGap = std::max(MinimumObjectGap, ObjectSpeed() * 0.8f);
 	if (spawnClock.getElapsedTime().asSeconds() >= SpawnInterval() &&
-		std::none_of(objects.begin(), objects.end(), [](const GameObject& object)
+		std::none_of(objects.begin(), objects.end(), [safeObjectGap](const GameObject& object)
 		{
-			return object.y < MinimumObjectGap;
+			return object.y < safeObjectGap;
 		}))
 	{
 		SpawnObject();
@@ -405,7 +642,7 @@ void SFMLGame::Update()
 	{
 		if (player.lives > 0)
 		{
-			++player.score;
+			player.score += player.boostTimer > 0.f ? 3 : 1;
 			highScore = std::max(highScore, player.score);
 		}
 	}
@@ -415,8 +652,21 @@ void SFMLGame::Update()
 		: players[0].lives <= 0 && players[1].lives <= 0;
 	if (gameFinished)
 	{
-		state = State::GameOver;
 		SaveHighScore();
+		if (gameMode == GameMode::Multiplayer)
+		{
+			roundWinner = players[0].score == players[1].score
+				? -1 : (players[0].score > players[1].score ? 0 : 1);
+			if (roundWinner >= 0)
+			{
+				++roundWins[roundWinner];
+			}
+			state = roundNumber < MultiplayerRounds ? State::RoundOver : State::GameOver;
+		}
+		else
+		{
+			state = State::GameOver;
+		}
 	}
 }
 
@@ -449,8 +699,13 @@ void SFMLGame::Draw()
 	if (state == State::Playing || state == State::Paused)
 	{
 		std::ostringstream firstPlayerStatus;
-		firstPlayerStatus << "P1  Score: " << players[0].score << "  Coins: " << players[0].coins
-			<< "  Lives: " << players[0].lives;
+		if (gameMode == GameMode::Multiplayer)
+		{
+			firstPlayerStatus << "Raundas " << roundNumber << "/" << MultiplayerRounds << "  ";
+		}
+		firstPlayerStatus << "P1 Score: " << players[0].score << "  Lives: " << players[0].lives
+			<< "  Boost: " << static_cast<int>(players[0].boostTimer) << "s"
+			<< (players[0].prankTimer > 0.f ? "  PRANK!" : "") << "  Wallet: " << walletCoins;
 		text.setString(firstPlayerStatus.str());
 		text.setPosition(20.f, 10.f);
 		window.draw(text);
@@ -458,8 +713,9 @@ void SFMLGame::Draw()
 		if (gameMode == GameMode::Multiplayer)
 		{
 			std::ostringstream secondPlayerStatus;
-			secondPlayerStatus << "P2  Score: " << players[1].score << "  Coins: " << players[1].coins
-				<< "  Lives: " << players[1].lives;
+			secondPlayerStatus << "P2 Score: " << players[1].score << "  Lives: " << players[1].lives
+				<< "  Boost: " << static_cast<int>(players[1].boostTimer) << "s"
+				<< (players[1].prankTimer > 0.f ? "  PRANK!" : "");
 			text.setString(secondPlayerStatus.str());
 			text.setPosition(780.f, 10.f);
 			window.draw(text);
@@ -472,6 +728,10 @@ void SFMLGame::Draw()
 		{
 			coinSprite.setPosition(LaneCenter(object.lane) - coinSprite.getGlobalBounds().width / 2.f, object.y);
 			window.draw(coinSprite);
+		}
+		else if (object.boost)
+		{
+			DrawBoostIcon(LaneCenter(object.lane), object.y + 32.f);
 		}
 		else
 		{
@@ -496,9 +756,21 @@ void SFMLGame::Draw()
 		const sf::FloatRect carBounds = carSprite.getLocalBounds();
 		const float carScale = std::min(145.f / carBounds.width, 225.f / carBounds.height);
 		carSprite.setScale(carScale, carScale);
-		carSprite.setPosition(LaneCenter(GetPlayerLane(playerIndex)) - carSprite.getGlobalBounds().width / 2.f, PlayerCarY);
+		const float carY = PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f);
+		carSprite.setPosition(LaneCenter(GetPlayerLane(playerIndex)) - carSprite.getGlobalBounds().width / 2.f, carY);
 		carSprite.setColor(sf::Color::White);
 		window.draw(carSprite);
+		if (player.boostTimer > 0.f)
+		{
+			sf::CircleShape boostGlow(42.f);
+			boostGlow.setOrigin(42.f, 42.f);
+			boostGlow.setPosition(carSprite.getPosition().x + carSprite.getGlobalBounds().width * 0.5f,
+					carY + 105.f);
+			boostGlow.setFillColor(sf::Color::Transparent);
+			boostGlow.setOutlineThickness(5.f);
+			boostGlow.setOutlineColor(sf::Color(50, 210, 255, 190));
+			window.draw(boostGlow);
+		}
 	}
 
 	if (state == State::Menu)
@@ -525,7 +797,8 @@ void SFMLGame::Draw()
 		text.setCharacterSize(22);
 		text.setPosition(390.f, 340.f);
 		text.setString("P1 pasirinkimas (A/D): masina " + std::to_string(selectedCars[0] + 1) +
-			" / " + std::to_string(carTextures.size()));
+			" / " + std::to_string(carTextures.size()) +
+			(ownedCars[selectedCars[0]] ? " (atrakinta)" : " (uzrakinta - shop)"));
 		window.draw(text);
 
 		carSprite.setTexture(carTextures[selectedCars[0]]);
@@ -540,7 +813,8 @@ void SFMLGame::Draw()
 		{
 			text.setPosition(760.f, 340.f);
 			text.setString("P2 pasirinkimas (rodykles): masina " + std::to_string(selectedCars[1] + 1) +
-				" / " + std::to_string(carTextures.size()));
+				" / " + std::to_string(carTextures.size()) +
+				(ownedCars[selectedCars[1]] ? " (atrakinta)" : " (uzrakinta - shop)"));
 			window.draw(text);
 
 			carSprite.setTexture(carTextures[selectedCars[1]]);
@@ -552,8 +826,61 @@ void SFMLGame::Draw()
 		}
 
 		text.setCharacterSize(22);
-		text.setPosition(490.f, 600.f);
-		text.setString("P1: A/D   |   P2: rodykles\nENTER - pradeti   |   ESC - iseiti");
+		text.setPosition(490.f, 580.f);
+		text.setString("Coins: " + std::to_string(walletCoins) + "   S - shop   R - reset coins\nP1: A/D   |   P2: rodykles   |   ENTER - pradeti\nQ / Right Shift - prank (5 coins), perejimas per viduri - 1 coin");
+		window.draw(text);
+	}
+	else if (state == State::Shop)
+	{
+		sf::RectangleShape panel(sf::Vector2f(760.f, 500.f));
+		panel.setPosition(320.f, 175.f);
+		panel.setFillColor(sf::Color(10, 10, 20, 240));
+		window.draw(panel);
+
+		const int price = static_cast<int>(shopCar) * 10;
+		text.setCharacterSize(38);
+		text.setPosition(550.f, 215.f);
+		text.setString("MASINU SHOP");
+		window.draw(text);
+
+		text.setCharacterSize(25);
+		text.setPosition(425.f, 290.f);
+		text.setString("Balansas: " + std::to_string(walletCoins) + " coins");
+		window.draw(text);
+		text.setPosition(425.f, 345.f);
+		text.setString("Zaidejas " + std::to_string(shopPlayer + 1) + " | Masina " +
+			std::to_string(shopCar + 1) + " | Kaina: " + std::to_string(price));
+		window.draw(text);
+		text.setPosition(425.f, 395.f);
+		text.setString(ownedCars[shopCar] ? "Atrakinta - ENTER pasirinkti" : "B - pirkti masina");
+		window.draw(text);
+
+		carSprite.setTexture(carTextures[shopCar]);
+		const sf::FloatRect shopCarBounds = carSprite.getLocalBounds();
+		const float shopCarScale = std::min(95.f / shopCarBounds.width, 145.f / shopCarBounds.height);
+		carSprite.setScale(shopCarScale, shopCarScale);
+		carSprite.setPosition(650.f, 390.f);
+		carSprite.setColor(sf::Color::White);
+		window.draw(carSprite);
+
+		text.setPosition(385.f, 510.f);
+		text.setString("A/D arba rodykles - masina | TAB - pirkejas | B - pirkti");
+		window.draw(text);
+		text.setPosition(540.f, 565.f);
+		text.setString("ESC - grizti");
+		window.draw(text);
+	}
+	else if (state == State::ResetConfirm)
+	{
+		sf::RectangleShape panel(sf::Vector2f(650.f, 230.f));
+		panel.setPosition(375.f, 300.f);
+		panel.setFillColor(sf::Color(10, 10, 20, 240));
+		window.draw(panel);
+		text.setPosition(435.f, 350.f);
+		text.setString("Resetinti visus " + std::to_string(walletCoins) + " coins?");
+		window.draw(text);
+		text.setPosition(510.f, 420.f);
+		text.setString("ENTER - taip | ESC - atsaukti");
 		window.draw(text);
 	}
 	else if (state == State::Paused)
@@ -565,6 +892,33 @@ void SFMLGame::Draw()
 		text.setCharacterSize(46);
 		text.setPosition(window.getSize().x * 0.5f - 85.f, 380.f);
 		text.setString("PAUZE - P");
+		window.draw(text);
+	}
+	else if (state == State::RoundOver)
+	{
+		sf::RectangleShape panel(sf::Vector2f(760.f, 390.f));
+		panel.setPosition(320.f, 220.f);
+		panel.setFillColor(sf::Color(10, 10, 20, 240));
+		window.draw(panel);
+
+		text.setCharacterSize(40);
+		text.setPosition(470.f, 255.f);
+		text.setString("RAUNDAS " + std::to_string(roundNumber) + " BAIGTAS");
+		window.draw(text);
+
+		text.setCharacterSize(28);
+		text.setPosition(495.f, 330.f);
+		text.setString(roundWinner < 0 ? "Raundas lygus!" : "Raunda laimejo P" + std::to_string(roundWinner + 1));
+		window.draw(text);
+
+		text.setCharacterSize(24);
+		text.setPosition(480.f, 390.f);
+		text.setString("Serijos pergales: P1 " + std::to_string(roundWins[0]) +
+			" - P2 " + std::to_string(roundWins[1]));
+		window.draw(text);
+
+		text.setPosition(470.f, 470.f);
+		text.setString("ENTER - kitas raundas");
 		window.draw(text);
 	}
 	else if (state == State::GameOver)
@@ -582,17 +936,17 @@ void SFMLGame::Draw()
 		text.setCharacterSize(28);
 		if (gameMode == GameMode::Multiplayer)
 		{
-			const std::string result = players[0].score == players[1].score
-				? "Lygiosios!"
-				: (players[0].score > players[1].score ? "Laimetoja P1!" : "Laimetoja P2!");
-			text.setPosition(545.f, 335.f);
+			const std::string result = roundWins[0] == roundWins[1]
+				? "Serija baigesi lygiosiomis!"
+				: (roundWins[0] > roundWins[1] ? "Serija laimejo P1!" : "Serija laimejo P2!");
+			text.setPosition(470.f, 335.f);
 			text.setString(result);
 			window.draw(text);
 
 			text.setCharacterSize(24);
 			text.setPosition(440.f, 400.f);
-			text.setString("P1 taskai: " + std::to_string(players[0].score) +
-				"     P2 taskai: " + std::to_string(players[1].score));
+			text.setString("Raundai: P1 " + std::to_string(roundWins[0]) +
+				" - P2 " + std::to_string(roundWins[1]));
 			window.draw(text);
 		}
 		else

@@ -18,6 +18,7 @@ private:
 		int lane = 1;
 		float y = -100.f;
 		bool coin = false;
+		bool boost = false;
 		std::size_t textureIndex = 0;
 	};
 
@@ -26,6 +27,9 @@ private:
 		Menu,
 		Playing,
 		Paused,
+		Shop,
+		ResetConfirm,
+		RoundOver,
 		GameOver
 	};
 
@@ -35,8 +39,11 @@ private:
 	static constexpr float PlayerCarY = 555.f;
 	static constexpr float ObstacleWidth = 150.f;
 	static constexpr float ObstacleHeight = 180.f;
-	static constexpr float MinimumObjectGap = 320.f;
+	static constexpr float MinimumObjectGap = 260.f;
 	static constexpr int StartLives = 3;
+	static constexpr int MultiplayerRounds = 3;
+	static constexpr int PrankCost = 5;
+	static constexpr int LaneChangeCost = 1;
 
 	struct Player
 	{
@@ -47,6 +54,8 @@ private:
 		float stunTimer = 0.f;
 		float blinkTimer = 0.f;
 		float invulnerability = 0.f;
+		float boostTimer = 0.f;
+		float prankTimer = 0.f;
 	};
 
 	enum class GameMode
@@ -58,6 +67,7 @@ private:
 	sf::RenderWindow window;
 	sf::Font font;
 	std::filesystem::path assetDirectory;
+	std::filesystem::path saveFile;
 	std::vector<sf::Texture> carTextures;
 	std::vector<sf::Texture> obstacleTextures;
 	sf::Texture coinTexture;
@@ -74,8 +84,16 @@ private:
 
 	std::array<Player, 2> players{};
 	std::array<std::size_t, 2> selectedCars{};
+	std::array<int, 2> roundWins{};
 	std::array<int, 2> lastSpawnedLanes{ -1, -1 };
+	std::vector<bool> ownedCars;
 	int highScore = 0;
+	int walletCoins = 0;
+	int roundNumber = 1;
+	int roundWinner = -1;
+	int gameOverPlayer = -1;
+	std::size_t shopPlayer = 0;
+	std::size_t shopCar = 0;
 	float gameElapsedSeconds = 0.f;
 
 	void LoadResources();
@@ -93,4 +111,12 @@ private:
 	float SpawnInterval() const;
 	void LoadHighScore();
 	void SaveHighScore();
+	void LoadWallet();
+	void SaveWallet() const;
+	bool SpendCoins(int amount);
+	void BuySelectedCar();
+	void StartNextRound();
+	void UsePrank(int playerIndex);
+	void SelectOwnedCar(int playerIndex, int direction);
+	void DrawBoostIcon(float x, float y);
 };
