@@ -17,6 +17,7 @@ private:
 	{
 		int lane = 1;
 		float y = -100.f;
+		float previousY = -100.f;
 		bool coin = false;
 		bool boost = false;
 		std::size_t textureIndex = 0;
@@ -107,7 +108,7 @@ private:
 	int GetPlayerLane(int playerIndex) const;
 	float RoadLeft() const;
 	float LaneCenter(int lane) const;
-	float ObjectSpeed() const;
+	float ObjectSpeed(int lane) const;
 	float SpawnInterval() const;
 	void LoadHighScore();
 	void SaveHighScore();

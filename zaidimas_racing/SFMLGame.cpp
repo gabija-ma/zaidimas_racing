@@ -433,16 +433,18 @@ float SFMLGame::LaneCenter(int lane) const
 	return RoadLeft() + LaneWidth * (lane + 0.5f);
 }
 
-float SFMLGame::ObjectSpeed() const
+float SFMLGame::ObjectSpeed(int lane) const
 {
-	const int speedLevel = static_cast<int>(gameElapsedSeconds / 7.f);
-	return std::min(850.f, 340.f + speedLevel * 55.f);
+	const int speedLevel = static_cast<int>(gameElapsedSeconds / 5.f);
+	const float baseSpeed = std::min(1200.f, 500.f + speedLevel * 80.f);
+	const int playerIndex = gameMode == GameMode::Multiplayer && lane >= SoloLaneCount ? 1 : 0;
+	return players[playerIndex].boostTimer > 0.f ? baseSpeed * 1.7f : baseSpeed;
 }
 
 float SFMLGame::SpawnInterval() const
 {
-	const int speedLevel = static_cast<int>(gameElapsedSeconds / 7.f);
-	return std::min(1.35f, 0.78f + speedLevel * 0.08f);
+	const int speedLevel = static_cast<int>(gameElapsedSeconds / 5.f);
+	return std::min(1.0f, 0.65f + speedLevel * 0.06f);
 }
 
 void SFMLGame::SpawnObject()
@@ -471,9 +473,10 @@ void SFMLGame::SpawnObject()
 			object.lane = lane(random);
 		}
 		object.y = -150.f;
+		object.previousY = object.y;
 		const int objectKind = kind(random);
-		object.coin = objectKind == 0 || objectKind == 1;
-		object.boost = objectKind == 2;
+		object.coin = objectKind <= 3;
+		object.boost = objectKind >= 4 && objectKind <= 6;
 		if (!object.coin && !object.boost)
 		{
 			object.textureIndex = obstacle(random);
@@ -563,7 +566,8 @@ void SFMLGame::Update()
 
 	for (GameObject& object : objects)
 	{
-		object.y += ObjectSpeed() * elapsed;
+		object.previousY = object.y;
+		object.y += ObjectSpeed(object.lane) * elapsed;
 	}
 
 	for (auto it = objects.begin(); it != objects.end();)
@@ -577,24 +581,45 @@ void SFMLGame::Update()
 				continue;
 			}
 
-			const float noseX = LaneCenter(player.lane);
-			const float noseY = PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f);
-			bool noseTouchedObject = false;
-			if (it->coin || it->boost)
+			const sf::Vector2u carTextureSize = carTextures[selectedCars[playerIndex]].getSize();
+			const float carScale = std::min(145.f / carTextureSize.x, 225.f / carTextureSize.y);
+			const float carWidth = carTextureSize.x * carScale;
+			const float carHeight = carTextureSize.y * carScale;
+			const sf::FloatRect carBounds(
+				LaneCenter(player.lane) - carWidth * 0.5f,
+				PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f),
+				carWidth,
+				carHeight);
+
+			float objectWidth = 0.f;
+			float objectHeight = 0.f;
+			if (it->coin)
 			{
-				const float pickupRadius = it->boost ? 32.f : coinSprite.getGlobalBounds().width * 0.5f;
-				const float dx = noseX - LaneCenter(it->lane);
-				const float dy = noseY - (it->y + pickupRadius);
-				noseTouchedObject = dx * dx + dy * dy <= pickupRadius * pickupRadius;
+				objectWidth = coinSprite.getGlobalBounds().width;
+				objectHeight = coinSprite.getGlobalBounds().height;
 			}
-			else if (player.invulnerability <= 0.f)
+			else if (it->boost)
 			{
-				const float obstacleLeft = LaneCenter(it->lane) - ObstacleWidth * 0.5f;
-				noseTouchedObject = noseX >= obstacleLeft && noseX <= obstacleLeft + ObstacleWidth &&
-					noseY >= it->y && noseY <= it->y + ObstacleHeight;
+				objectWidth = 64.f;
+				objectHeight = 64.f;
+			}
+			else
+			{
+				objectWidth = ObstacleWidth;
+				objectHeight = ObstacleHeight;
 			}
 
-			if (noseTouchedObject)
+			const float sweptTop = std::min(it->previousY, it->y);
+			const float sweptBottom = std::max(it->previousY, it->y) + objectHeight;
+			const sf::FloatRect objectBounds(
+				LaneCenter(it->lane) - objectWidth * 0.5f,
+				sweptTop,
+				objectWidth,
+				sweptBottom - sweptTop);
+			const bool touchedObject = carBounds.intersects(objectBounds);
+			const bool canHitObstacle = it->coin || it->boost || player.invulnerability <= 0.f;
+
+			if (touchedObject && canHitObstacle)
 			{
 				if (it->coin)
 				{
@@ -605,7 +630,7 @@ void SFMLGame::Update()
 				}
 				else if (it->boost)
 				{
-					player.boostTimer = 6.f;
+					player.boostTimer = 7.f;
 					player.score += 25;
 				}
 				else
@@ -627,7 +652,7 @@ void SFMLGame::Update()
 		}
 	}
 
-	const float safeObjectGap = std::max(MinimumObjectGap, ObjectSpeed() * 0.8f);
+	const float safeObjectGap = std::max(MinimumObjectGap, 500.f * 1.7f * 0.8f);
 	if (spawnClock.getElapsedTime().asSeconds() >= SpawnInterval() &&
 		std::none_of(objects.begin(), objects.end(), [safeObjectGap](const GameObject& object)
 		{
@@ -704,7 +729,8 @@ void SFMLGame::Draw()
 			firstPlayerStatus << "Raundas " << roundNumber << "/" << MultiplayerRounds << "  ";
 		}
 		firstPlayerStatus << "P1 Score: " << players[0].score << "  Lives: " << players[0].lives
-			<< "  Boost: " << static_cast<int>(players[0].boostTimer) << "s"
+			<< "  Boost x" << (players[0].boostTimer > 0.f ? "1.7" : "1.0")
+			<< " (" << static_cast<int>(players[0].boostTimer) << "s)"
 			<< (players[0].prankTimer > 0.f ? "  PRANK!" : "") << "  Wallet: " << walletCoins;
 		text.setString(firstPlayerStatus.str());
 		text.setPosition(20.f, 10.f);
@@ -714,7 +740,8 @@ void SFMLGame::Draw()
 		{
 			std::ostringstream secondPlayerStatus;
 			secondPlayerStatus << "P2 Score: " << players[1].score << "  Lives: " << players[1].lives
-				<< "  Boost: " << static_cast<int>(players[1].boostTimer) << "s"
+				<< "  Boost x" << (players[1].boostTimer > 0.f ? "1.7" : "1.0")
+				<< " (" << static_cast<int>(players[1].boostTimer) << "s)"
 				<< (players[1].prankTimer > 0.f ? "  PRANK!" : "");
 			text.setString(secondPlayerStatus.str());
 			text.setPosition(780.f, 10.f);
@@ -827,7 +854,7 @@ void SFMLGame::Draw()
 
 		text.setCharacterSize(22);
 		text.setPosition(490.f, 580.f);
-		text.setString("Coins: " + std::to_string(walletCoins) + "   S - shop   R - reset coins\nP1: A/D   |   P2: rodykles   |   ENTER - pradeti\nQ / Right Shift - prank (5 coins), perejimas per viduri - 1 coin");
+		text.setString("Coins: " + std::to_string(walletCoins) + "   S - shop   R - reset coins\nP1: A/D   |   P2: rodykles   |   ENTER - pradeti\nBoostas 7s pagreitina kliutis x1.7 ir score; Q/Right Shift - prank");
 		window.draw(text);
 	}
 	else if (state == State::Shop)
