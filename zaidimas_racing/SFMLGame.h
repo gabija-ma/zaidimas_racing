@@ -21,6 +21,7 @@ private:
 		float previousY = -100.f;
 		bool coin = false;
 		bool boost = false;
+		bool fuel = false;
 		std::size_t textureIndex = 0;
 	};
 
@@ -30,6 +31,7 @@ private:
 		Playing,
 		Paused,
 		Shop,
+		Leaderboard,
 		ResetConfirm,
 		RoundOver,
 		GameOver
@@ -58,6 +60,7 @@ private:
 		float invulnerability = 0.f;
 		float boostTimer = 0.f;
 		float prankTimer = 0.f;
+		float fuel = 100.f;
 	};
 
 	enum class GameMode
@@ -80,10 +83,12 @@ private:
 	sf::SoundBuffer coinSoundBuffer;
 	sf::SoundBuffer boostSoundBuffer;
 	sf::SoundBuffer hitSoundBuffer;
+	sf::SoundBuffer fuelSoundBuffer;
 	sf::Sound engineSound;
 	sf::Sound coinSound;
 	sf::Sound boostSound;
 	sf::Sound hitSound;
+	sf::Sound fuelSound;
 
 	State state = State::Menu;
 	GameMode gameMode = GameMode::Solo;
@@ -96,7 +101,9 @@ private:
 	std::array<std::size_t, 2> selectedCars{};
 	std::array<int, 2> roundWins{};
 	std::array<int, 2> lastSpawnedLanes{ -1, -1 };
+	std::array<float, 2> lastFuelSpawnTimes{};
 	std::vector<bool> ownedCars;
+	std::vector<int> records;
 	int highScore = 0;
 	int walletCoins = 0;
 	int roundNumber = 1;
@@ -124,6 +131,8 @@ private:
 	float SpawnInterval() const;
 	void LoadHighScore();
 	void SaveHighScore();
+	void RecordScores();
+	int CarPrice(std::size_t car) const;
 	void LoadWallet();
 	void SaveWallet() const;
 	bool SpendCoins(int amount);
@@ -132,4 +141,5 @@ private:
 	void UsePrank(int playerIndex);
 	void SelectOwnedCar(int playerIndex, int direction);
 	void DrawBoostIcon(float x, float y);
+	void DrawFuelIcon(float x, float y);
 };
