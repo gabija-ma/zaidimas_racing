@@ -1,5 +1,6 @@
 #pragma once
 
+#include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <array>
 #include <filesystem>
@@ -75,6 +76,14 @@ private:
 	sf::Sprite carSprite;
 	sf::Sprite obstacleSprite;
 	sf::Sprite coinSprite;
+	sf::SoundBuffer engineBuffer;
+	sf::SoundBuffer coinSoundBuffer;
+	sf::SoundBuffer boostSoundBuffer;
+	sf::SoundBuffer hitSoundBuffer;
+	sf::Sound engineSound;
+	sf::Sound coinSound;
+	sf::Sound boostSound;
+	sf::Sound hitSound;
 
 	State state = State::Menu;
 	GameMode gameMode = GameMode::Solo;
@@ -96,12 +105,15 @@ private:
 	std::size_t shopPlayer = 0;
 	std::size_t shopCar = 0;
 	float gameElapsedSeconds = 0.f;
+	float roadScrollOffset = 0.f;
 
 	void LoadResources();
 	void StartGame();
 	void ProcessEvents();
 	void Update();
 	void Draw();
+	void UpdateAudio();
+	void DrawGrass(float roadLeft, float roadWidth);
 	void SpawnObject();
 	void HandleObstacleHit(Player& player);
 	int ActiveLaneCount() const;

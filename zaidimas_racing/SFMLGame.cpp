@@ -4,6 +4,7 @@
 #include "SFMLGame.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -19,6 +20,7 @@ void SFMLGame::Run()
 	{
 		ProcessEvents();
 		Update();
+		UpdateAudio();
 		Draw();
 	}
 }
@@ -64,6 +66,24 @@ void SFMLGame::LoadResources()
 	{
 		throw std::runtime_error("Nepavyko uzkrauti assets\\coin.png.");
 	}
+
+	if (!engineBuffer.loadFromFile((assetDirectory / "engine.wav").string()) ||
+		!coinSoundBuffer.loadFromFile((assetDirectory / "coin.wav").string()) ||
+		!boostSoundBuffer.loadFromFile((assetDirectory / "boost.wav").string()) ||
+		!hitSoundBuffer.loadFromFile((assetDirectory / "hit.wav").string()))
+	{
+		throw std::runtime_error("Nepavyko uzkrauti garso failu is assets aplanko.");
+	}
+
+	engineSound.setBuffer(engineBuffer);
+	engineSound.setLoop(true);
+	engineSound.setVolume(22.f);
+	coinSound.setBuffer(coinSoundBuffer);
+	coinSound.setVolume(65.f);
+	boostSound.setBuffer(boostSoundBuffer);
+	boostSound.setVolume(70.f);
+	hitSound.setBuffer(hitSoundBuffer);
+	hitSound.setVolume(60.f);
 
 	for (std::size_t index = 1; ; ++index)
 	{
@@ -555,6 +575,7 @@ void SFMLGame::Update()
 
 	const float elapsed = std::min(clock.restart().asSeconds(), 0.1f);
 	gameElapsedSeconds += elapsed;
+	roadScrollOffset = std::fmod(roadScrollOffset + 520.f * elapsed, 80.f);
 	for (Player& player : players)
 	{
 		player.stunTimer = std::max(0.f, player.stunTimer - elapsed);
@@ -627,15 +648,18 @@ void SFMLGame::Update()
 					++walletCoins;
 					player.score += 10;
 					SaveWallet();
+					coinSound.play();
 				}
 				else if (it->boost)
 				{
 					player.boostTimer = 7.f;
 					player.score += 25;
+					boostSound.play();
 				}
 				else
 				{
 					HandleObstacleHit(player);
+					hitSound.play();
 				}
 				objectCollectedOrHit = true;
 				break;
@@ -695,12 +719,83 @@ void SFMLGame::Update()
 	}
 }
 
+void SFMLGame::UpdateAudio()
+{
+	if (state != State::Playing)
+	{
+		if (engineSound.getStatus() == sf::Sound::Playing)
+		{
+			engineSound.stop();
+		}
+		return;
+	}
+
+	if (engineSound.getStatus() != sf::Sound::Playing)
+	{
+		engineSound.play();
+	}
+
+	const float speed = ObjectSpeed(players[0].lane);
+	engineSound.setPitch(std::clamp(speed / 500.f, 0.8f, 1.8f));
+}
+
+void SFMLGame::DrawGrass(float roadLeft, float roadWidth)
+{
+	const float windowWidth = static_cast<float>(window.getSize().x);
+	const float windowHeight = static_cast<float>(window.getSize().y);
+	sf::RectangleShape grass(sf::Vector2f(windowWidth, windowHeight));
+	grass.setFillColor(sf::Color(46, 125, 45));
+	window.draw(grass);
+
+	const float bandHeight = 38.f;
+	float y = -bandHeight + roadScrollOffset;
+	int bandIndex = 0;
+	while (y < windowHeight)
+	{
+		const sf::Color bandColor = bandIndex % 2 == 0
+			? sf::Color(54, 139, 49) : sf::Color(42, 116, 42);
+		sf::RectangleShape leftBand(sf::Vector2f(roadLeft, bandHeight));
+		leftBand.setPosition(0.f, y);
+		leftBand.setFillColor(bandColor);
+		window.draw(leftBand);
+
+		const float rightStart = roadLeft + roadWidth;
+		sf::RectangleShape rightBand(sf::Vector2f(windowWidth - rightStart, bandHeight));
+		rightBand.setPosition(rightStart, y);
+		rightBand.setFillColor(bandColor);
+		window.draw(rightBand);
+
+		y += bandHeight * 2.f;
+		++bandIndex;
+	}
+
+	const float tuftSpacing = 36.f;
+	const float tuftOffset = std::fmod(roadScrollOffset, 54.f);
+	for (float x = 8.f; x < windowWidth; x += tuftSpacing)
+	{
+		if (x > roadLeft - 12.f && x < roadLeft + roadWidth + 12.f)
+		{
+			continue;
+		}
+
+		for (float tuftY = -54.f + tuftOffset; tuftY < windowHeight; tuftY += 54.f)
+		{
+			sf::RectangleShape blade(sf::Vector2f(3.f, 13.f));
+			blade.setPosition(x, tuftY);
+			blade.setRotation((static_cast<int>(x + tuftY) % 2 == 0) ? -18.f : 18.f);
+			blade.setFillColor(sf::Color(111, 177, 69, 220));
+			window.draw(blade);
+		}
+	}
+}
+
 void SFMLGame::Draw()
 {
 	window.clear(sf::Color(18, 24, 38));
 
 	const float roadLeft = RoadLeft();
 	const float roadWidth = LaneWidth * ActiveLaneCount();
+	DrawGrass(roadLeft, roadWidth);
 	sf::RectangleShape road(sf::Vector2f(roadWidth, static_cast<float>(window.getSize().y)));
 	road.setPosition(roadLeft, 0.f);
 	road.setFillColor(sf::Color(55, 55, 65));
