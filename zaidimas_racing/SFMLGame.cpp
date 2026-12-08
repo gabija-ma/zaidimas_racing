@@ -723,8 +723,8 @@ void SFMLGame::SpawnObject()
 		{
 			object.textureIndex = obstacle(random);
 			std::uniform_int_distribution<int> laneChangeRoll(0, 99);
-			const int laneChangeChance = difficulty == Difficulty::Easy ? 10 :
-				(difficulty == Difficulty::Hard ? 22 : 16);
+			const int laneChangeChance = difficulty == Difficulty::Easy ? 18 :
+				(difficulty == Difficulty::Hard ? 30 : 25);
 
 			if (laneChangeRoll(random) < laneChangeChance)
 			{
