@@ -296,6 +296,7 @@ void SFMLGame::StartGame()
 	players = {};
 	players[0].lane = 1;
 	players[1].lane = 4;
+	InitializePlayerLives();
 	roundWins = {};
 	roundNumber = 1;
 	roundWinner = -1;
@@ -303,6 +304,8 @@ void SFMLGame::StartGame()
 	lastSpawnedLanes = { -1, -1 };
 	lastFuelSpawnTimes = { 0.f, 0.f };
 	gameElapsedSeconds = 0.f;
+	weather = Weather::Clear;
+	weatherChangeTimer = 18.f;
 	objects.clear();
 	clock.restart();
 	spawnClock.restart();
@@ -313,9 +316,12 @@ void SFMLGame::StartNextRound()
 	players = {};
 	players[0].lane = 1;
 	players[1].lane = 4;
+	InitializePlayerLives();
 	lastSpawnedLanes = { -1, -1 };
 	lastFuelSpawnTimes = { 0.f, 0.f };
 	gameElapsedSeconds = 0.f;
+	weather = Weather::Clear;
+	weatherChangeTimer = 18.f;
 	objects.clear();
 	++roundNumber;
 	state = State::Playing;
@@ -374,6 +380,18 @@ void SFMLGame::ProcessEvents()
 			else if (event.key.code == sf::Keyboard::Num2)
 			{
 				gameMode = GameMode::Multiplayer;
+			}
+			else if (event.key.code == sf::Keyboard::E)
+			{
+				difficulty = Difficulty::Easy;
+			}
+			else if (event.key.code == sf::Keyboard::M)
+			{
+				difficulty = Difficulty::Medium;
+			}
+			else if (event.key.code == sf::Keyboard::H)
+			{
+				difficulty = Difficulty::Hard;
 			}
 			else if (event.key.code == sf::Keyboard::S)
 			{
@@ -545,10 +563,89 @@ sf::Vector2f SFMLGame::ObstacleSize(std::size_t textureIndex) const
 	return sf::Vector2f(static_cast<float>(textureSize.x) * scale, height);
 }
 
+float SFMLGame::CarFuelMultiplier(std::size_t car) const
+{
+	return car == 1 ? 0.7f : 1.f;
+}
+
+int SFMLGame::CarExtraLives(std::size_t car) const
+{
+	return car == 2 ? 1 : 0;
+}
+
+int SFMLGame::CarCoinBonus(std::size_t car) const
+{
+	return car == 3 ? 1 : 0;
+}
+
+float SFMLGame::DifficultySpeedMultiplier() const
+{
+	switch (difficulty)
+	{
+	case Difficulty::Easy:
+		return 0.8f;
+	case Difficulty::Hard:
+		return 1.25f;
+	default:
+		return 1.f;
+	}
+}
+
+std::string SFMLGame::CarAbility(std::size_t car) const
+{
+	switch (car)
+	{
+	case 1:
+		return "Kuras -30%";
+	case 2:
+		return "+1 gyvybe";
+	case 3:
+		return "+1 coin";
+	case 4:
+		return "Boost +3 s";
+	default:
+		return "Standartine";
+	}
+}
+
+std::string SFMLGame::DifficultyName() const
+{
+	switch (difficulty)
+	{
+	case Difficulty::Easy:
+		return "EASY";
+	case Difficulty::Hard:
+		return "HARD";
+	default:
+		return "MEDIUM";
+	}
+}
+
+std::string SFMLGame::WeatherName() const
+{
+	switch (weather)
+	{
+	case Weather::Rain:
+		return "LIETUS";
+	case Weather::Night:
+		return "NAKTIS";
+	default:
+		return "SAUSA";
+	}
+}
+
+void SFMLGame::InitializePlayerLives()
+{
+	for (std::size_t playerIndex = 0; playerIndex < players.size(); ++playerIndex)
+	{
+		players[playerIndex].lives = StartLives + CarExtraLives(selectedCars[playerIndex]);
+	}
+}
+
 float SFMLGame::ObjectSpeed(int lane) const
 {
 	const int speedLevel = static_cast<int>(gameElapsedSeconds / 5.f);
-	const float baseSpeed = std::min(1200.f, 500.f + speedLevel * 80.f);
+	const float baseSpeed = std::min(1200.f, 500.f + speedLevel * 80.f) * DifficultySpeedMultiplier();
 	const int playerIndex = gameMode == GameMode::Multiplayer && lane >= SoloLaneCount ? 1 : 0;
 	return players[playerIndex].boostTimer > 0.f ? baseSpeed * 1.7f : baseSpeed;
 }
@@ -556,7 +653,20 @@ float SFMLGame::ObjectSpeed(int lane) const
 float SFMLGame::SpawnInterval() const
 {
 	const int speedLevel = static_cast<int>(gameElapsedSeconds / 5.f);
-	return std::min(1.0f, 0.65f + speedLevel * 0.06f);
+	switch (difficulty)
+	{
+	case Difficulty::Easy:
+		return std::min(1.35f, 0.9f + speedLevel * 0.04f);
+	case Difficulty::Hard:
+		return std::max(0.42f, 0.52f - speedLevel * 0.012f);
+	default:
+		return std::min(1.0f, 0.65f + speedLevel * 0.06f);
+	}
+}
+
+float SFMLGame::CurrentLanePosition(const GameObject& object) const
+{
+	return object.lanePosition;
 }
 
 void SFMLGame::SpawnObject()
@@ -585,12 +695,25 @@ void SFMLGame::SpawnObject()
 		}
 		object.y = -150.f;
 		object.previousY = object.y;
+		object.lanePosition = static_cast<float>(object.lane);
+		object.previousLanePosition = object.lanePosition;
 		std::uniform_int_distribution<int> objectKind(0, 99);
 		const int roll = objectKind(random);
-		const bool guaranteedFuel = gameElapsedSeconds - lastFuelSpawnTimes[playerIndex] >= 10.f;
-		object.coin = !guaranteedFuel && roll >= 45 && roll < 62;
-		object.boost = !guaranteedFuel && roll >= 62 && roll < 77;
-		object.fuel = guaranteedFuel || (roll >= 77 && roll < 92);
+		const int obstacleChance = difficulty == Difficulty::Easy ? 40 :
+			(difficulty == Difficulty::Hard ? 58 : 48);
+		const int coinChance = difficulty == Difficulty::Easy ? 20 :
+			(difficulty == Difficulty::Hard ? 15 : 17);
+		const int boostChance = difficulty == Difficulty::Hard ? 12 : 15;
+		const int fuelChance = difficulty == Difficulty::Easy ? 20 :
+			(difficulty == Difficulty::Hard ? 10 : 15);
+		const float guaranteedFuelInterval = difficulty == Difficulty::Easy ? 14.f :
+			(difficulty == Difficulty::Hard ? 8.f : 10.f);
+		const bool guaranteedFuel = gameElapsedSeconds - lastFuelSpawnTimes[playerIndex] >= guaranteedFuelInterval;
+		object.coin = !guaranteedFuel && roll >= obstacleChance && roll < obstacleChance + coinChance;
+		object.boost = !guaranteedFuel && roll >= obstacleChance + coinChance &&
+			roll < obstacleChance + coinChance + boostChance;
+		object.fuel = guaranteedFuel || (!object.coin && !object.boost &&
+			roll < obstacleChance + coinChance + boostChance + fuelChance && roll >= obstacleChance + coinChance + boostChance);
 		object.scorePowerup = !guaranteedFuel && roll >= 95;
 		if (object.fuel)
 		{
@@ -599,6 +722,28 @@ void SFMLGame::SpawnObject()
 		else if (!object.coin && !object.boost && !object.scorePowerup)
 		{
 			object.textureIndex = obstacle(random);
+			std::uniform_int_distribution<int> laneChangeRoll(0, 99);
+			const int laneChangeChance = difficulty == Difficulty::Easy ? 10 :
+				(difficulty == Difficulty::Hard ? 22 : 16);
+
+			if (laneChangeRoll(random) < laneChangeChance)
+			{
+				std::vector<int> possibleLanes;
+				if (object.lane > firstLane)
+				{
+					possibleLanes.push_back(object.lane - 1);
+				}
+				if (object.lane < lastLane)
+				{
+					possibleLanes.push_back(object.lane + 1);
+				}
+				if (!possibleLanes.empty())
+				{
+					std::uniform_int_distribution<std::size_t> target(0, possibleLanes.size() - 1);
+					object.targetLane = possibleLanes[target(random)];
+					object.turnSignalTimer = 0.8f;
+				}
+			}
 		}
 		objects.push_back(object);
 		lastSpawnedLanes[playerIndex] = object.lane;
@@ -631,6 +776,47 @@ void SFMLGame::UsePrank(int playerIndex)
 	}
 
 	players[opponentIndex].prankTimer = 1.5f;
+}
+
+void SFMLGame::UpdateWeather(float elapsed)
+{
+	weatherChangeTimer -= elapsed;
+	if (weatherChangeTimer > 0.f)
+	{
+		return;
+	}
+
+	std::uniform_int_distribution<int> nextWeather(0, 2);
+	const int currentWeather = static_cast<int>(weather);
+	int selectedWeather = nextWeather(random);
+	if (selectedWeather == currentWeather)
+	{
+		selectedWeather = (selectedWeather + 1 + nextWeather(random) % 2) % 3;
+	}
+	weather = static_cast<Weather>(selectedWeather);
+	std::uniform_real_distribution<float> nextChange(18.f, 30.f);
+	weatherChangeTimer = nextChange(random);
+}
+
+void SFMLGame::DrawWeatherOverlay()
+{
+	if (weather != Weather::Rain)
+	{
+		return;
+	}
+
+	const float width = static_cast<float>(window.getSize().x);
+	const float height = static_cast<float>(window.getSize().y);
+	const float rainOffset = gameElapsedSeconds * 420.f;
+	sf::VertexArray rain(sf::Lines, 240);
+	for (std::size_t index = 0; index < 120; ++index)
+	{
+		const float x = std::fmod(static_cast<float>(index) * 137.f + rainOffset, width);
+		const float y = std::fmod(static_cast<float>(index) * 83.f + rainOffset * 1.4f, height);
+		rain[index * 2] = sf::Vertex(sf::Vector2f(x, y), sf::Color(165, 205, 240, 145));
+		rain[index * 2 + 1] = sf::Vertex(sf::Vector2f(x - 9.f, y + 22.f), sf::Color(165, 205, 240, 145));
+	}
+	window.draw(rain);
 }
 
 void SFMLGame::HandleObstacleHit(Player& player)
@@ -729,7 +915,10 @@ void SFMLGame::Update()
 
 	const float elapsed = std::min(clock.restart().asSeconds(), 0.1f);
 	gameElapsedSeconds += elapsed;
-	roadScrollOffset = std::fmod(roadScrollOffset + 520.f * elapsed, 80.f);
+	roadScrollOffset = std::fmod(roadScrollOffset + 520.f * elapsed * DifficultySpeedMultiplier(), 80.f);
+	UpdateWeather(elapsed);
+	const float difficultyFuelMultiplier = difficulty == Difficulty::Easy ? 0.65f :
+		(difficulty == Difficulty::Hard ? 1.35f : 1.f);
 	for (int playerIndex = 0; playerIndex < (gameMode == GameMode::Multiplayer ? 2 : 1); ++playerIndex)
 	{
 		Player& player = players[playerIndex];
@@ -740,7 +929,8 @@ void SFMLGame::Update()
 		player.prankTimer = std::max(0.f, player.prankTimer - elapsed);
 		if (player.lives > 0)
 		{
-			player.fuel = std::max(0.f, player.fuel - 2.f * elapsed);
+			player.fuel = std::max(0.f, player.fuel - 2.f * elapsed * difficultyFuelMultiplier *
+				CarFuelMultiplier(selectedCars[playerIndex]));
 			if (player.fuel <= 0.f && player.invulnerability <= 0.f)
 			{
 				HandleObstacleHit(player);
@@ -753,7 +943,29 @@ void SFMLGame::Update()
 	for (GameObject& object : objects)
 	{
 		object.previousY = object.y;
+		object.previousLanePosition = object.lanePosition;
 		object.y += ObjectSpeed(object.lane) * elapsed;
+		if (object.turnSignalTimer > 0.f)
+		{
+			object.turnSignalTimer = std::max(0.f, object.turnSignalTimer - elapsed);
+		}
+		else if (object.targetLane >= 0)
+		{
+			if (object.laneChangeTimer <= 0.f)
+			{
+				object.laneChangeTimer = 0.75f;
+			}
+			const float laneShift = static_cast<float>(object.targetLane) - object.lanePosition;
+			const float shiftFraction = std::min(1.f, elapsed / object.laneChangeTimer);
+			object.lanePosition += laneShift * shiftFraction;
+			object.laneChangeTimer = std::max(0.f, object.laneChangeTimer - elapsed);
+			if (object.laneChangeTimer <= 0.f)
+			{
+				object.lanePosition = static_cast<float>(object.targetLane);
+				object.lane = object.targetLane;
+				object.targetLane = -1;
+			}
+		}
 	}
 
 	for (auto it = objects.begin(); it != objects.end();)
@@ -762,7 +974,7 @@ void SFMLGame::Update()
 		for (int playerIndex = 0; playerIndex < (gameMode == GameMode::Multiplayer ? 2 : 1); ++playerIndex)
 		{
 			Player& player = players[playerIndex];
-			if (player.lives <= 0 || player.lane != it->lane)
+			if (player.lives <= 0)
 			{
 				continue;
 			}
@@ -803,11 +1015,11 @@ void SFMLGame::Update()
 
 			const float sweptTop = std::min(it->previousY, it->y);
 			const float sweptBottom = std::max(it->previousY, it->y) + objectHeight;
-			const sf::FloatRect objectBounds(
-				LaneCenter(it->lane) - objectWidth * 0.5f,
-				sweptTop,
-				objectWidth,
-				sweptBottom - sweptTop);
+			const float firstLanePosition = std::min(it->previousLanePosition, it->lanePosition);
+			const float lastLanePosition = std::max(it->previousLanePosition, it->lanePosition);
+			const float objectLeft = RoadLeft() + LaneWidth * (firstLanePosition + 0.5f) - objectWidth * 0.5f;
+			const float objectRight = RoadLeft() + LaneWidth * (lastLanePosition + 0.5f) + objectWidth * 0.5f;
+			const sf::FloatRect objectBounds(objectLeft, sweptTop, objectRight - objectLeft, sweptBottom - sweptTop);
 			const bool touchedObject = carBounds.intersects(objectBounds);
 			const bool canHitObstacle = it->coin || it->boost || it->fuel || it->scorePowerup || player.invulnerability <= 0.f;
 
@@ -815,15 +1027,16 @@ void SFMLGame::Update()
 			{
 				if (it->coin)
 				{
-					++player.coins;
-					++walletCoins;
-					player.score += 10;
+					const int coinValue = 1 + CarCoinBonus(selectedCars[playerIndex]);
+					player.coins += coinValue;
+					walletCoins += coinValue;
+					player.score += 10 * coinValue;
 					SaveWallet();
 					coinSound.play();
 				}
 				else if (it->boost)
 				{
-					player.boostTimer = 7.f;
+					player.boostTimer = selectedCars[playerIndex] == 4 ? 10.f : 7.f;
 					player.score += 25;
 					boostSound.play();
 				}
@@ -858,7 +1071,8 @@ void SFMLGame::Update()
 		}
 	}
 
-	const float safeObjectGap = std::max(MinimumObjectGap, 500.f * 1.7f * 0.8f);
+	const float safeObjectGap = difficulty == Difficulty::Easy ? 850.f :
+		(difficulty == Difficulty::Hard ? 500.f : std::max(MinimumObjectGap, 500.f * 1.7f * 0.8f));
 	if (spawnClock.getElapsedTime().asSeconds() >= SpawnInterval() &&
 		std::none_of(objects.begin(), objects.end(), [safeObjectGap](const GameObject& object)
 		{
@@ -997,6 +1211,14 @@ void SFMLGame::Draw()
 		window.draw(divider);
 	}
 
+	if ((state == State::Playing || state == State::Paused) && weather == Weather::Night)
+	{
+		sf::RectangleShape nightShade(sf::Vector2f(static_cast<float>(window.getSize().x),
+			static_cast<float>(window.getSize().y)));
+		nightShade.setFillColor(sf::Color(5, 10, 35, 115));
+		window.draw(nightShade);
+	}
+
 	sf::Text text;
 	text.setFont(font);
 	text.setCharacterSize(23);
@@ -1038,9 +1260,17 @@ void SFMLGame::Draw()
 			window.draw(fuelFill);
 		}
 
+		text.setCharacterSize(18);
+		text.setFillColor(weather == Weather::Rain ? sf::Color(165, 205, 255) :
+			(weather == Weather::Night ? sf::Color(220, 205, 255) : sf::Color(210, 220, 225)));
+		text.setPosition(20.f, 82.f);
+		text.setString(DifficultyName() + " | " + WeatherName());
+		window.draw(text);
+
 		if (gameMode == GameMode::Multiplayer)
 		{
 			text.setCharacterSize(23);
+			text.setFillColor(sf::Color::White);
 			std::ostringstream secondPlayerStatus;
 			secondPlayerStatus << "P2 Score: " << players[1].score << "  Lives: " << players[1].lives
 				<< "  Boost x" << (players[1].boostTimer > 0.f ? "1.7" : "1.0")
@@ -1054,22 +1284,23 @@ void SFMLGame::Draw()
 
 	for (const GameObject& object : objects)
 	{
+		const float objectCenterX = RoadLeft() + LaneWidth * (object.lanePosition + 0.5f);
 		if (object.coin)
 		{
-			coinSprite.setPosition(LaneCenter(object.lane) - coinSprite.getGlobalBounds().width / 2.f, object.y);
+			coinSprite.setPosition(objectCenterX - coinSprite.getGlobalBounds().width / 2.f, object.y);
 			window.draw(coinSprite);
 		}
 		else if (object.boost)
 		{
-			DrawBoostIcon(LaneCenter(object.lane), object.y + 32.f);
+			DrawBoostIcon(objectCenterX, object.y + 32.f);
 		}
 		else if (object.fuel)
 		{
-			DrawFuelIcon(LaneCenter(object.lane), object.y + 35.f);
+			DrawFuelIcon(objectCenterX, object.y + 35.f);
 		}
 		else if (object.scorePowerup)
 		{
-			DrawScorePowerup(LaneCenter(object.lane), object.y + 34.f);
+			DrawScorePowerup(objectCenterX, object.y + 34.f);
 		}
 		else
 		{
@@ -1077,8 +1308,17 @@ void SFMLGame::Draw()
 			const sf::Vector2f obstacleSize = ObstacleSize(object.textureIndex);
 			const sf::FloatRect bounds = obstacleSprite.getLocalBounds();
 			obstacleSprite.setScale(obstacleSize.x / bounds.width, obstacleSize.y / bounds.height);
-			obstacleSprite.setPosition(LaneCenter(object.lane) - obstacleSprite.getGlobalBounds().width / 2.f, object.y);
+			obstacleSprite.setPosition(objectCenterX - obstacleSprite.getGlobalBounds().width / 2.f, object.y);
 			window.draw(obstacleSprite);
+			if (object.targetLane >= 0 && (object.turnSignalTimer > 0.f || object.laneChangeTimer > 0.f) &&
+				static_cast<int>(gameElapsedSeconds * 5.f) % 2 == 0)
+			{
+				const float direction = object.targetLane > object.lanePosition ? 1.f : -1.f;
+				sf::CircleShape signal(9.f);
+				signal.setFillColor(sf::Color(255, 190, 35));
+				signal.setPosition(objectCenterX + direction * 52.f - 9.f, object.y + obstacleSize.y * 0.55f);
+				window.draw(signal);
+			}
 		}
 	}
 
@@ -1110,6 +1350,11 @@ void SFMLGame::Draw()
 			boostGlow.setOutlineColor(sf::Color(50, 210, 255, 190));
 			window.draw(boostGlow);
 		}
+	}
+
+	if (state == State::Playing || state == State::Paused)
+	{
+		DrawWeatherOverlay();
 	}
 
 	const float windowHeight = static_cast<float>(window.getSize().y);
@@ -1146,8 +1391,9 @@ void SFMLGame::Draw()
 		text.setCharacterSize(23);
 		text.setFillColor(sf::Color::White);
 		text.setPosition(390.f, 213.f);
-		text.setString("1 - SOLO        2 - 2 ZAIDEJAI        REZIMAS: " +
-			std::string(gameMode == GameMode::Solo ? "SOLO" : "MULTIPLAYER"));
+		text.setString("1 - SOLO   2 - 2 ZAIDEJAI   REZIMAS: " +
+			std::string(gameMode == GameMode::Solo ? "SOLO" : "MULTIPLAYER") +
+			"     SUNKUMAS: " + DifficultyName());
 		window.draw(text);
 
 		sf::RectangleShape firstCard(sf::Vector2f(455.f, 292.f));
@@ -1165,7 +1411,7 @@ void SFMLGame::Draw()
 		text.setFillColor(sf::Color::White);
 		text.setPosition(270.f, 332.f);
 		text.setString("Masina " + std::to_string(selectedCars[0] + 1) + " / 5 - " +
-			(ownedCars[selectedCars[0]] ? "atrakinta" : "uzrakinta shop'e"));
+			(ownedCars[selectedCars[0]] ? "atrakinta" : "uzrakinta shop'e") + " | " + CarAbility(selectedCars[0]));
 		window.draw(text);
 		carSprite.setTexture(carTextures[selectedCars[0]]);
 		sf::FloatRect previewBounds = carSprite.getLocalBounds();
@@ -1192,7 +1438,7 @@ void SFMLGame::Draw()
 		text.setPosition(765.f, 332.f);
 		text.setString(gameMode == GameMode::Multiplayer
 			? "Masina " + std::to_string(selectedCars[1] + 1) + " / 5 - " +
-				(ownedCars[selectedCars[1]] ? "atrakinta" : "uzrakinta shop'e")
+				(ownedCars[selectedCars[1]] ? "atrakinta" : "uzrakinta shop'e") + " | " + CarAbility(selectedCars[1])
 			: "Pasirink 2 zaideju rezima su klavisu 2");
 		window.draw(text);
 		if (gameMode == GameMode::Multiplayer)
@@ -1212,12 +1458,12 @@ void SFMLGame::Draw()
 		window.draw(text);
 		text.setFillColor(sf::Color::White);
 		text.setPosition(265.f, 630.f);
-		text.setString("ENTER - ZAISTI     S - SHOP     L - REKORDU SIENA     R - RESETINTI COINS");
+		text.setString("ENTER - ZAISTI   S - SHOP   L - REKORDAI   R - RESET   E/M/H - EASY/MEDIUM/HARD");
 		window.draw(text);
 		text.setCharacterSize(17);
 		text.setFillColor(sf::Color(190, 210, 230));
 		text.setPosition(270.f, 680.f);
-		text.setString("Kuras mazeja - rink degalu (F). Coinai ir kuro bakas issaugomi automatiskai.");
+		text.setString("Kuras mazeja - rink degalu (F). Lietus ir naktis keiciasi zaidimo metu.");
 		window.draw(text);
 	}
 	else if (state == State::Shop)
@@ -1243,7 +1489,7 @@ void SFMLGame::Draw()
 		text.setCharacterSize(18);
 		text.setFillColor(sf::Color(190, 210, 230));
 		text.setPosition(315.f, 205.f);
-		text.setString("A/D arba rodykles - pasirinkti masina     B - pirkti     ENTER - pasirinkti     TAB - zaidejas");
+		text.setString("A/D arba rodykles - masina     B - pirkti     ENTER - pasirinkti     TAB - zaidejas");
 		window.draw(text);
 
 		for (std::size_t car = 0; car < carTextures.size(); ++car)
@@ -1280,10 +1526,16 @@ void SFMLGame::Draw()
 			text.setPosition(cardX + 25.f, 524.f);
 			text.setString(ownedCars[car] ? "ATRakinta" : "Uzsakinta");
 			window.draw(text);
+			text.setCharacterSize(15);
+			text.setFillColor(sf::Color(170, 220, 245));
+			text.setPosition(cardX + 15.f, 550.f);
+			text.setString(CarAbility(car));
+			window.draw(text);
 			if (car == shopCar)
 			{
+				text.setCharacterSize(17);
 				text.setFillColor(sf::Color(255, 220, 115));
-				text.setPosition(cardX + 29.f, 555.f);
+				text.setPosition(cardX + 29.f, 575.f);
 				text.setString("PASIRINKTA");
 				window.draw(text);
 			}

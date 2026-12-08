@@ -24,6 +24,11 @@ private:
 		bool fuel = false;
 		bool scorePowerup = false;
 		std::size_t textureIndex = 0;
+		float lanePosition = 0.f;
+		float previousLanePosition = 0.f;
+		int targetLane = -1;
+		float turnSignalTimer = 0.f;
+		float laneChangeTimer = 0.f;
 	};
 
 	enum class State
@@ -70,6 +75,20 @@ private:
 		Multiplayer
 	};
 
+	enum class Difficulty
+	{
+		Easy,
+		Medium,
+		Hard
+	};
+
+	enum class Weather
+	{
+		Clear,
+		Rain,
+		Night
+	};
+
 	sf::RenderWindow window;
 	sf::Font font;
 	std::filesystem::path assetDirectory;
@@ -93,6 +112,8 @@ private:
 
 	State state = State::Menu;
 	GameMode gameMode = GameMode::Solo;
+	Difficulty difficulty = Difficulty::Medium;
+	Weather weather = Weather::Clear;
 	std::mt19937 random;
 	std::vector<GameObject> objects;
 	sf::Clock clock;
@@ -114,6 +135,7 @@ private:
 	std::size_t shopCar = 0;
 	float gameElapsedSeconds = 0.f;
 	float roadScrollOffset = 0.f;
+	float weatherChangeTimer = 18.f;
 
 	void LoadResources();
 	void StartGame();
@@ -123,6 +145,9 @@ private:
 	void UpdateAudio();
 	void DrawGrass(float roadLeft, float roadWidth);
 	void SpawnObject();
+	void UpdateWeather(float elapsed);
+	void DrawWeatherOverlay();
+	void InitializePlayerLives();
 	void HandleObstacleHit(Player& player);
 	int ActiveLaneCount() const;
 	int GetPlayerLane(int playerIndex) const;
@@ -130,8 +155,16 @@ private:
 	float LaneCenter(int lane) const;
 	float PlayerCarY() const;
 	sf::Vector2f ObstacleSize(std::size_t textureIndex) const;
+	float CarFuelMultiplier(std::size_t car) const;
+	int CarExtraLives(std::size_t car) const;
+	int CarCoinBonus(std::size_t car) const;
+	float DifficultySpeedMultiplier() const;
 	float ObjectSpeed(int lane) const;
 	float SpawnInterval() const;
+	float CurrentLanePosition(const GameObject& object) const;
+	std::string CarAbility(std::size_t car) const;
+	std::string DifficultyName() const;
+	std::string WeatherName() const;
 	void LoadHighScore();
 	void SaveHighScore();
 	void RecordScores();
