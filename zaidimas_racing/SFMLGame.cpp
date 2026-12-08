@@ -12,7 +12,7 @@
 
 void SFMLGame::Run()
 {
-	window.create(sf::VideoMode(1400, 850), "Racing Game", sf::Style::Close);
+	window.create(sf::VideoMode(1400, 1050), "Racing Game", sf::Style::Close);
 	window.setFramerateLimit(60);
 	LoadResources();
 	LoadHighScore();
@@ -352,6 +352,10 @@ void SFMLGame::ProcessEvents()
 			{
 				state = State::GameOver;
 			}
+			else if (state == State::GameOver)
+			{
+				state = State::Menu;
+			}
 			else
 			{
 				window.close();
@@ -518,6 +522,29 @@ float SFMLGame::LaneCenter(int lane) const
 	return RoadLeft() + LaneWidth * (lane + 0.5f);
 }
 
+float SFMLGame::PlayerCarY() const
+{
+	return static_cast<float>(window.getSize().y) - 295.f;
+}
+
+sf::Vector2f SFMLGame::ObstacleSize(std::size_t textureIndex) const
+{
+	const sf::Vector2u textureSize = obstacleTextures[textureIndex].getSize();
+	float scale = ObstacleWidth / static_cast<float>(textureSize.x);
+	float height = static_cast<float>(textureSize.y) * scale;
+	if (height < MinimumObstacleHeight)
+	{
+		scale = MinimumObstacleHeight / static_cast<float>(textureSize.y);
+		height = MinimumObstacleHeight;
+	}
+	else if (height > MaximumObstacleHeight)
+	{
+		scale = MaximumObstacleHeight / static_cast<float>(textureSize.y);
+		height = MaximumObstacleHeight;
+	}
+	return sf::Vector2f(static_cast<float>(textureSize.x) * scale, height);
+}
+
 float SFMLGame::ObjectSpeed(int lane) const
 {
 	const int speedLevel = static_cast<int>(gameElapsedSeconds / 5.f);
@@ -534,7 +561,6 @@ float SFMLGame::SpawnInterval() const
 
 void SFMLGame::SpawnObject()
 {
-	std::uniform_int_distribution<int> kind(0, 9);
 	std::uniform_int_distribution<std::size_t> obstacle(0, obstacleTextures.size() - 1);
 	const int playerCount = gameMode == GameMode::Multiplayer ? 2 : 1;
 
@@ -559,16 +585,18 @@ void SFMLGame::SpawnObject()
 		}
 		object.y = -150.f;
 		object.previousY = object.y;
-		const int objectKind = kind(random);
-		const bool guaranteedFuel = gameElapsedSeconds - lastFuelSpawnTimes[playerIndex] >= 8.f;
-		object.coin = !guaranteedFuel && objectKind <= 3;
-		object.boost = !guaranteedFuel && objectKind >= 4 && objectKind <= 6;
-		object.fuel = guaranteedFuel || (!object.coin && !object.boost && objectKind <= 8);
+		std::uniform_int_distribution<int> objectKind(0, 99);
+		const int roll = objectKind(random);
+		const bool guaranteedFuel = gameElapsedSeconds - lastFuelSpawnTimes[playerIndex] >= 10.f;
+		object.coin = !guaranteedFuel && roll >= 45 && roll < 62;
+		object.boost = !guaranteedFuel && roll >= 62 && roll < 77;
+		object.fuel = guaranteedFuel || (roll >= 77 && roll < 92);
+		object.scorePowerup = !guaranteedFuel && roll >= 95;
 		if (object.fuel)
 		{
 			lastFuelSpawnTimes[playerIndex] = gameElapsedSeconds;
 		}
-		else if (!object.coin && !object.boost)
+		else if (!object.coin && !object.boost && !object.scorePowerup)
 		{
 			object.textureIndex = obstacle(random);
 		}
@@ -661,6 +689,37 @@ void SFMLGame::DrawFuelIcon(float x, float y)
 	window.draw(fuelMark);
 }
 
+void SFMLGame::DrawScorePowerup(float x, float y)
+{
+	sf::CircleShape glow(34.f);
+	glow.setOrigin(34.f, 34.f);
+	glow.setPosition(x, y);
+	glow.setFillColor(sf::Color(145, 55, 205));
+	glow.setOutlineThickness(4.f);
+	glow.setOutlineColor(sf::Color(225, 175, 255));
+	window.draw(glow);
+
+	sf::ConvexShape star;
+	star.setPointCount(10);
+	constexpr float pi = 3.14159265f;
+	for (std::size_t point = 0; point < 10; ++point)
+	{
+		const float radius = point % 2 == 0 ? 23.f : 11.f;
+		const float angle = -pi / 2.f + static_cast<float>(point) * pi / 5.f;
+		star.setPoint(point, sf::Vector2f(32.f + std::cos(angle) * radius,
+			32.f + std::sin(angle) * radius));
+	}
+	star.setPosition(x - 32.f, y - 32.f);
+	star.setFillColor(sf::Color(255, 225, 90));
+	window.draw(star);
+
+	sf::Text bonus("+", font, 25);
+	bonus.setStyle(sf::Text::Bold);
+	bonus.setFillColor(sf::Color(70, 40, 100));
+	bonus.setPosition(x - 9.f, y - 17.f);
+	window.draw(bonus);
+}
+
 void SFMLGame::Update()
 {
 	if (state != State::Playing)
@@ -714,7 +773,7 @@ void SFMLGame::Update()
 			const float carHeight = carTextureSize.y * carScale;
 			const sf::FloatRect carBounds(
 				LaneCenter(player.lane) - carWidth * 0.5f,
-				PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f),
+				PlayerCarY() - (player.boostTimer > 0.f ? 28.f : 0.f),
 				carWidth,
 				carHeight);
 
@@ -725,10 +784,10 @@ void SFMLGame::Update()
 				objectWidth = coinSprite.getGlobalBounds().width;
 				objectHeight = coinSprite.getGlobalBounds().height;
 			}
-			else if (it->boost)
+			else if (it->boost || it->scorePowerup)
 			{
-				objectWidth = 64.f;
-				objectHeight = 64.f;
+				objectWidth = 68.f;
+				objectHeight = 68.f;
 			}
 			else if (it->fuel)
 			{
@@ -737,8 +796,9 @@ void SFMLGame::Update()
 			}
 			else
 			{
-				objectWidth = ObstacleWidth;
-				objectHeight = ObstacleHeight;
+				const sf::Vector2f obstacleSize = ObstacleSize(it->textureIndex);
+				objectWidth = obstacleSize.x;
+				objectHeight = obstacleSize.y;
 			}
 
 			const float sweptTop = std::min(it->previousY, it->y);
@@ -749,7 +809,7 @@ void SFMLGame::Update()
 				objectWidth,
 				sweptBottom - sweptTop);
 			const bool touchedObject = carBounds.intersects(objectBounds);
-			const bool canHitObstacle = it->coin || it->boost || it->fuel || player.invulnerability <= 0.f;
+			const bool canHitObstacle = it->coin || it->boost || it->fuel || it->scorePowerup || player.invulnerability <= 0.f;
 
 			if (touchedObject && canHitObstacle)
 			{
@@ -773,6 +833,11 @@ void SFMLGame::Update()
 					player.score += 10;
 					fuelSound.play();
 				}
+				else if (it->scorePowerup)
+				{
+					player.score += 500;
+					coinSound.play();
+				}
 				else
 				{
 					HandleObstacleHit(player);
@@ -783,7 +848,7 @@ void SFMLGame::Update()
 			}
 		}
 
-		if (objectCollectedOrHit || it->y > 850.f)
+		if (objectCollectedOrHit || it->y > static_cast<float>(window.getSize().y))
 		{
 			it = objects.erase(it);
 		}
@@ -912,6 +977,7 @@ void SFMLGame::DrawGrass(float roadLeft, float roadWidth)
 void SFMLGame::Draw()
 {
 	window.clear(sf::Color(18, 24, 38));
+	window.setView(window.getDefaultView());
 
 	const float roadLeft = RoadLeft();
 	const float roadWidth = LaneWidth * ActiveLaneCount();
@@ -1001,11 +1067,16 @@ void SFMLGame::Draw()
 		{
 			DrawFuelIcon(LaneCenter(object.lane), object.y + 35.f);
 		}
+		else if (object.scorePowerup)
+		{
+			DrawScorePowerup(LaneCenter(object.lane), object.y + 34.f);
+		}
 		else
 		{
 			obstacleSprite.setTexture(obstacleTextures[object.textureIndex]);
+			const sf::Vector2f obstacleSize = ObstacleSize(object.textureIndex);
 			const sf::FloatRect bounds = obstacleSprite.getLocalBounds();
-			obstacleSprite.setScale(ObstacleWidth / bounds.width, ObstacleHeight / bounds.height);
+			obstacleSprite.setScale(obstacleSize.x / bounds.width, obstacleSize.y / bounds.height);
 			obstacleSprite.setPosition(LaneCenter(object.lane) - obstacleSprite.getGlobalBounds().width / 2.f, object.y);
 			window.draw(obstacleSprite);
 		}
@@ -1024,7 +1095,7 @@ void SFMLGame::Draw()
 		const sf::FloatRect carBounds = carSprite.getLocalBounds();
 		const float carScale = std::min(145.f / carBounds.width, 225.f / carBounds.height);
 		carSprite.setScale(carScale, carScale);
-		const float carY = PlayerCarY - (player.boostTimer > 0.f ? 28.f : 0.f);
+		const float carY = PlayerCarY() - (player.boostTimer > 0.f ? 28.f : 0.f);
 		carSprite.setPosition(LaneCenter(GetPlayerLane(playerIndex)) - carSprite.getGlobalBounds().width / 2.f, carY);
 		carSprite.setColor(sf::Color::White);
 		window.draw(carSprite);
@@ -1040,6 +1111,12 @@ void SFMLGame::Draw()
 			window.draw(boostGlow);
 		}
 	}
+
+	const float windowHeight = static_cast<float>(window.getSize().y);
+	sf::View interfaceView(sf::FloatRect(0.f, 0.f, 1400.f, 850.f));
+	interfaceView.setViewport(sf::FloatRect(0.f, (windowHeight - 850.f) / (2.f * windowHeight),
+		1.f, 850.f / windowHeight));
+	window.setView(interfaceView);
 
 	if (state == State::Menu)
 	{

@@ -22,6 +22,7 @@ private:
 		bool coin = false;
 		bool boost = false;
 		bool fuel = false;
+		bool scorePowerup = false;
 		std::size_t textureIndex = 0;
 	};
 
@@ -40,9 +41,9 @@ private:
 	static constexpr int SoloLaneCount = 3;
 	static constexpr int MultiplayerLaneCount = 6;
 	static constexpr float LaneWidth = 200.f;
-	static constexpr float PlayerCarY = 555.f;
 	static constexpr float ObstacleWidth = 150.f;
-	static constexpr float ObstacleHeight = 180.f;
+	static constexpr float MinimumObstacleHeight = 260.f;
+	static constexpr float MaximumObstacleHeight = 300.f;
 	static constexpr float MinimumObjectGap = 260.f;
 	static constexpr int StartLives = 3;
 	static constexpr int MultiplayerRounds = 3;
@@ -127,6 +128,8 @@ private:
 	int GetPlayerLane(int playerIndex) const;
 	float RoadLeft() const;
 	float LaneCenter(int lane) const;
+	float PlayerCarY() const;
+	sf::Vector2f ObstacleSize(std::size_t textureIndex) const;
 	float ObjectSpeed(int lane) const;
 	float SpawnInterval() const;
 	void LoadHighScore();
@@ -142,4 +145,5 @@ private:
 	void SelectOwnedCar(int playerIndex, int direction);
 	void DrawBoostIcon(float x, float y);
 	void DrawFuelIcon(float x, float y);
+	void DrawScorePowerup(float x, float y);
 };
