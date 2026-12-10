@@ -1,3 +1,46 @@
+// ===== Paleidimas ir failai =====
+// Run: sukuria langa ir suka pagrindini cikla (ivestis, logika, garsas, piesimas)
+// LoadResources: randa assets aplanka, ikelia srifta, paveikslus ir garsus
+// LoadHighScore: nuskaito rekorda ir 10 geriausiu rezultatu
+// SaveHighScore: iraso rekorda ir rezultatu sarasa
+// RecordScores: prideda zaideju taskus, surusiuoja ir palieka 10 geriausiu
+// LoadWallet: nuskaito monetas ir nupirktas masinas
+// SaveWallet: iraso monetas ir nupirktas masinas
+
+// ===== Parduotuve =====
+// CarPrice: grazina masinos kaina
+// SpendCoins: nuskaiciuoja monetas, jei ju uztenka
+// BuySelectedCar: nuperka ir iskart parenka masina
+// SelectOwnedCar: perjungia tik tarp jau turimu masinu
+
+// ===== Zaidimo eiga =====
+// StartGame: atstato viska naujam zaidimui
+// StartNextRound: naujas raundas, bet raundu pergales islieka
+// ProcessEvents: apdoroja klavisus pagal busena (meniu, shop, zaidimas ir t. t.)
+//    viduje: persokti i priesininko kelio puse kainuoja monetu
+// Update: vieno kadro logika
+//    1) laikmaciai ir kuras
+//    2) objektu judejimas ir juostos keitimas po posukio signalo
+//    3) susidurimai (tikrinamas visas nueitas kelias, kad objektas "nepraskristu")
+//    4) nauju objektu kurimas, taskai, pabaigos tikrinimas
+// SpawnObject: kiekvienam zaidejui sukuria kliuti arba bonusa kitoje juostoje
+//    nei praeita karta; kuras garantuojamas, jei seniai jo nebuvo
+// UsePrank: uz monetas 1.5 s uzblokuoja priesininko valdyma
+// HandleObstacleHit: atima gyvybe, trumpai sustabdo ir apsaugo zaideja
+// InitializePlayerLives: nustato gyvybes pagal masina
+
+// ===== Skaiciavimai =====
+// ActiveLaneCount: juostu skaicius pagal rezima
+// GetPlayerLane: zaidejo juosta
+// RoadLeft: kairio kelio krasto X, kad kelias butu centre
+// LaneCenter: juostos vidurio X
+// PlayerCarY: zaidejo masinos Y
+// ObstacleSize: kliuties dydis, apribotas min ir max auksciu
+// ObjectSpeed: greitis auga kas 5 s, boost metu x1.7
+// SpawnInterval: laikas tarp nauju objektu pagal sunkuma
+// CurrentLanePosition: objekto padetis tarp juostu
+
+
 #define NOMINMAX
 #include <Windows.h>
 

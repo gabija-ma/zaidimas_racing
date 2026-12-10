@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <SFML/Audio.hpp>
@@ -8,30 +9,33 @@
 #include <string>
 #include <vector>
 
+// Visa grafinio lenktyniu zaidimo logika
 class SFMLGame
 {
 public:
 	void Run();
 
 private:
+	// Objektas kelyje: kliutis, moneta arba bonusas
 	struct GameObject
 	{
 		int lane = 1;
 		float y = -100.f;
-		float previousY = -100.f;
+		float previousY = -100.f; // praeito kadro padetis (susidurimams)
 		bool coin = false;
 		bool boost = false;
 		bool fuel = false;
-		bool scorePowerup = false;
+		bool scorePowerup = false; // jei visi false - tai kliutis
 		std::size_t textureIndex = 0;
-		float lanePosition = 0.f;
+		float lanePosition = 0.f;  // tiksli padetis tarp juostu
 		float previousLanePosition = 0.f;
-		int targetLane = -1;
+		int targetLane = -1;       // -1 - juostos nekeicia
 		bool turnSignalStarted = false;
 		float turnSignalTimer = 0.f;
 		float laneChangeTimer = 0.f;
 	};
 
+	// Kuris ekranas siuo metu rodomas
 	enum class State
 	{
 		Menu,
@@ -44,6 +48,7 @@ private:
 		GameOver
 	};
 
+	// Zaidimo nustatymai
 	static constexpr int SoloLaneCount = 3;
 	static constexpr int MultiplayerLaneCount = 6;
 	static constexpr float LaneWidth = 200.f;
@@ -54,19 +59,20 @@ private:
 	static constexpr int StartLives = 3;
 	static constexpr int MultiplayerRounds = 3;
 	static constexpr int PrankCost = 5;
-	static constexpr int LaneChangeCost = 1;
+	static constexpr int LaneChangeCost = 1; // perejimas i priesininko puse
 
+	// Vieno zaidejo duomenys (laikmaciai sekundemis)
 	struct Player
 	{
 		int lane = 1;
 		int lives = StartLives;
 		int score = 0;
 		int coins = 0;
-		float stunTimer = 0.f;
-		float blinkTimer = 0.f;
-		float invulnerability = 0.f;
-		float boostTimer = 0.f;
-		float prankTimer = 0.f;
+		float stunTimer = 0.f;       // negali judeti
+		float blinkTimer = 0.f;      // masina mirksi
+		float invulnerability = 0.f; // kliutys nekenkia
+		float boostTimer = 0.f;      // pagreitinimas
+		float prankTimer = 0.f;      // uzblokuotas priesininko
 		float fuel = 100.f;
 	};
 
@@ -90,16 +96,21 @@ private:
 		Night
 	};
 
+	// Langas, sriftas ir failu keliai
 	sf::RenderWindow window;
 	sf::Font font;
 	std::filesystem::path assetDirectory;
 	std::filesystem::path saveFile;
+
+	// Grafika
 	std::vector<sf::Texture> carTextures;
 	std::vector<sf::Texture> obstacleTextures;
 	sf::Texture coinTexture;
 	sf::Sprite carSprite;
 	sf::Sprite obstacleSprite;
 	sf::Sprite coinSprite;
+
+	// Garsai: buferis laiko duomenis, sound juos groja
 	sf::SoundBuffer engineBuffer;
 	sf::SoundBuffer coinSoundBuffer;
 	sf::SoundBuffer boostSoundBuffer;
@@ -111,33 +122,37 @@ private:
 	sf::Sound hitSound;
 	sf::Sound fuelSound;
 
+	// Dabartine zaidimo busena
 	State state = State::Menu;
 	GameMode gameMode = GameMode::Solo;
 	Difficulty difficulty = Difficulty::Medium;
 	Weather weather = Weather::Clear;
 	std::mt19937 random;
 	std::vector<GameObject> objects;
-	sf::Clock clock;
-	sf::Clock spawnClock;
+	sf::Clock clock;      // kadro trukme
+	sf::Clock spawnClock; // laikas nuo paskutinio objekto
 
+	// Masyvu indeksas 0 - P1, 1 - P2
 	std::array<Player, 2> players{};
 	std::array<std::size_t, 2> selectedCars{};
 	std::array<int, 2> roundWins{};
 	std::array<int, 2> lastSpawnedLanes{ -1, -1 };
 	std::array<float, 2> lastFuelSpawnTimes{};
-	std::vector<bool> ownedCars;
-	std::vector<int> records;
+
+	std::vector<bool> ownedCars; // nupirktos masinos
+	std::vector<int> records;    // 10 geriausiu rezultatu
 	int highScore = 0;
 	int walletCoins = 0;
 	int roundNumber = 1;
-	int roundWinner = -1;
+	int roundWinner = -1;        // -1 - lygiosios
 	int gameOverPlayer = -1;
 	std::size_t shopPlayer = 0;
 	std::size_t shopCar = 0;
 	float gameElapsedSeconds = 0.f;
-	float roadScrollOffset = 0.f;
+	float roadScrollOffset = 0.f;  // zoles judejimui
 	float weatherChangeTimer = 18.f;
 
+	// Pagrindinis ciklas ir eiga
 	void LoadResources();
 	void StartGame();
 	void ProcessEvents();
@@ -150,6 +165,8 @@ private:
 	void DrawWeatherOverlay();
 	void InitializePlayerLives();
 	void HandleObstacleHit(Player& player);
+
+	// Skaiciavimai (const - nekeicia objekto)
 	int ActiveLaneCount() const;
 	int GetPlayerLane(int playerIndex) const;
 	float RoadLeft() const;
@@ -166,6 +183,8 @@ private:
 	std::string CarAbility(std::size_t car) const;
 	std::string DifficultyName() const;
 	std::string WeatherName() const;
+
+	// Issaugojimas, parduotuve, multiplayer
 	void LoadHighScore();
 	void SaveHighScore();
 	void RecordScores();
@@ -177,6 +196,8 @@ private:
 	void StartNextRound();
 	void UsePrank(int playerIndex);
 	void SelectOwnedCar(int playerIndex, int direction);
+
+	// Bonusu ikonos
 	void DrawBoostIcon(float x, float y);
 	void DrawFuelIcon(float x, float y);
 	void DrawScorePowerup(float x, float y);
