@@ -4,6 +4,7 @@
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <array>
+#include <ctime>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -96,6 +97,13 @@ private:
 		Night
 	};
 
+	// Rezultatas ir jo pasiekimo laikas
+	struct ScoreRecord
+	{
+		int score = 0;
+		std::time_t achievedAt = 0;
+	};
+
 	// Langas, sriftas ir failu keliai
 	sf::RenderWindow window;
 	sf::Font font;
@@ -139,8 +147,8 @@ private:
 	std::array<int, 2> lastSpawnedLanes{ -1, -1 };
 	std::array<float, 2> lastFuelSpawnTimes{};
 
-	std::vector<bool> ownedCars; // nupirktos masinos
-	std::vector<int> records;    // 10 geriausiu rezultatu
+	std::vector<bool> ownedCars;   // nupirktos masinos
+	std::vector<ScoreRecord> records; // 10 geriausiu rezultatu su pasiekimo laiku
 	int highScore = 0;
 	int walletCoins = 0;
 	int roundNumber = 1;
@@ -183,6 +191,7 @@ private:
 	std::string CarAbility(std::size_t car) const;
 	std::string DifficultyName() const;
 	std::string WeatherName() const;
+	std::string FormatRecordTime(std::time_t timestamp) const;
 
 	// Issaugojimas, parduotuve, multiplayer
 	void LoadHighScore();

@@ -1,9 +1,9 @@
 // ===== Paleidimas ir failai =====
 // Run: sukuria langa ir suka pagrindini cikla (ivestis, logika, garsas, piesimas)
 // LoadResources: randa assets aplanka, ikelia srifta, paveikslus ir garsus
-// LoadHighScore: nuskaito rekorda ir 10 geriausiu rezultatu
-// SaveHighScore: iraso rekorda ir rezultatu sarasa
-// RecordScores: prideda zaideju taskus, surusiuoja ir palieka 10 geriausiu
+// LoadHighScore: nuskaito rekorda ir 10 geriausiu rezultatu su pasiekimo laiku
+// SaveHighScore: iraso rekorda ir rezultatu sarasa su laiko zymomis
+// RecordScores: prideda zaideju taskus ir pasiekimo laika, surusiuoja ir palieka 10 geriausiu
 // LoadWallet: nuskaito monetas ir nupirktas masinas
 // SaveWallet: iraso monetas ir nupirktas masinas
 
@@ -39,6 +39,7 @@
 // ObjectSpeed: greitis auga kas 5 s, boost metu x1.7
 // SpawnInterval: laikas tarp nauju objektu pagal sunkuma
 // CurrentLanePosition: objekto padetis tarp juostu
+// FormatRecordTime: Unix laika parodo kaip vietini data ir laika
 
 
 #define NOMINMAX
@@ -50,6 +51,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
@@ -199,22 +201,46 @@ void SFMLGame::LoadHighScore()
 	}
 
 	std::ifstream recordsInput(saveFile.parent_path() / "records.txt");
-	int score = 0;
-	while (recordsInput >> score)
+	std::string fileFormat;
+	if (recordsInput >> fileFormat)
 	{
-		if (score >= 0)
+		if (fileFormat == "RACING_RECORDS_V2")
 		{
-			records.push_back(score);
+			ScoreRecord record;
+			while (recordsInput >> record.score >> record.achievedAt)
+			{
+				if (record.score >= 0 && record.achievedAt >= 0)
+				{
+					records.push_back(record);
+				}
+			}
+		}
+		else
+		{
+			// Senas failas turejo tik taskus, todel jo laiko atkurti neimanoma.
+			recordsInput.clear();
+			recordsInput.seekg(0);
+			int score = 0;
+			while (recordsInput >> score)
+			{
+				if (score >= 0)
+				{
+					records.push_back(ScoreRecord{ score, 0 });
+				}
+			}
 		}
 	}
-	std::sort(records.begin(), records.end(), std::greater<int>());
+	std::sort(records.begin(), records.end(), [](const ScoreRecord& first, const ScoreRecord& second)
+	{
+		return first.score > second.score;
+	});
 	if (records.size() > 10)
 	{
 		records.resize(10);
 	}
 	if (records.empty() && highScore > 0)
 	{
-		records.push_back(highScore);
+		records.push_back(ScoreRecord{ highScore, 0 });
 	}
 }
 
@@ -232,24 +258,30 @@ void SFMLGame::SaveHighScore()
 	{
 		throw std::runtime_error("Nepavyko issaugoti rezultatu sienos.");
 	}
-	for (int score : records)
+	// V2 eiluteje saugomas rezultatas ir jo pasiekimo laikas Unix sekundemis.
+	recordsOutput << "RACING_RECORDS_V2\n";
+	for (const ScoreRecord& record : records)
 	{
-		recordsOutput << score << '\n';
+		recordsOutput << record.score << ' ' << record.achievedAt << '\n';
 	}
 }
 
 void SFMLGame::RecordScores()
 {
 	const int playerCount = gameMode == GameMode::Multiplayer ? 2 : 1;
+	const std::time_t achievedAt = std::time(nullptr);
 	for (int playerIndex = 0; playerIndex < playerCount; ++playerIndex)
 	{
 		if (players[playerIndex].score > 0)
 		{
-			records.push_back(players[playerIndex].score);
+			records.push_back(ScoreRecord{ players[playerIndex].score, achievedAt });
 			highScore = std::max(highScore, players[playerIndex].score);
 		}
 	}
-	std::sort(records.begin(), records.end(), std::greater<int>());
+	std::sort(records.begin(), records.end(), [](const ScoreRecord& first, const ScoreRecord& second)
+	{
+		return first.score > second.score;
+	});
 	if (records.size() > 10)
 	{
 		records.resize(10);
@@ -675,6 +707,24 @@ std::string SFMLGame::WeatherName() const
 	default:
 		return "SAUSA";
 	}
+}
+
+std::string SFMLGame::FormatRecordTime(std::time_t timestamp) const
+{
+	if (timestamp == 0)
+	{
+		return "Senas rekordas";
+	}
+
+	std::tm localTime{};
+	if (localtime_s(&localTime, &timestamp) != 0)
+	{
+		return "Laikas nepasiekiamas";
+	}
+
+	std::ostringstream formattedTime;
+	formattedTime << std::put_time(&localTime, "%d.%m.%Y %H:%M");
+	return formattedTime.str();
 }
 
 void SFMLGame::InitializePlayerLives()
@@ -1625,9 +1675,18 @@ void SFMLGame::Draw()
 		{
 			for (std::size_t index = 0; index < records.size(); ++index)
 			{
-				text.setPosition(475.f, 220.f + static_cast<float>(index) * 42.f);
-				text.setString(std::to_string(index + 1) + ".      " + std::to_string(records[index]) + " tasku");
+				const float rowY = 220.f + static_cast<float>(index) * 42.f;
+				text.setPosition(390.f, rowY);
+				text.setString(std::to_string(index + 1) + ".   " + std::to_string(records[index].score) + " tasku");
 				window.draw(text);
+
+				text.setCharacterSize(18);
+				text.setFillColor(sf::Color(185, 210, 230));
+				text.setPosition(655.f, rowY + 4.f);
+				text.setString(FormatRecordTime(records[index].achievedAt));
+				window.draw(text);
+				text.setCharacterSize(24);
+				text.setFillColor(sf::Color::White);
 			}
 		}
 		text.setCharacterSize(20);
