@@ -741,7 +741,7 @@ void SFMLGame::SpawnObject()
 				{
 					std::uniform_int_distribution<std::size_t> target(0, possibleLanes.size() - 1);
 					object.targetLane = possibleLanes[target(random)];
-					object.turnSignalTimer = 0.8f;
+					object.y = -250.f;
 				}
 			}
 		}
@@ -945,19 +945,24 @@ void SFMLGame::Update()
 		object.previousY = object.y;
 		object.previousLanePosition = object.lanePosition;
 		object.y += ObjectSpeed(object.lane) * elapsed;
-		if (object.turnSignalTimer > 0.f)
+		if (object.targetLane >= 0 && !object.turnSignalStarted && object.y >= -180.f)
+		{
+			object.turnSignalStarted = true;
+			object.turnSignalTimer = 0.1f;
+		}
+		else if (object.turnSignalTimer > 0.f)
 		{
 			object.turnSignalTimer = std::max(0.f, object.turnSignalTimer - elapsed);
 		}
-		else if (object.targetLane >= 0)
+		else if (object.targetLane >= 0 && object.turnSignalStarted)
 		{
 			if (object.laneChangeTimer <= 0.f)
 			{
-				object.laneChangeTimer = 0.75f;
+				object.laneChangeTimer = 0.1f;
 			}
 			const float laneShift = static_cast<float>(object.targetLane) - object.lanePosition;
-			const float shiftFraction = std::min(1.f, elapsed / object.laneChangeTimer);
-			object.lanePosition += laneShift * shiftFraction;
+			const float laneStep = std::min(std::abs(laneShift), elapsed / 0.1f);
+			object.lanePosition += laneShift > 0.f ? laneStep : -laneStep;
 			object.laneChangeTimer = std::max(0.f, object.laneChangeTimer - elapsed);
 			if (object.laneChangeTimer <= 0.f)
 			{
@@ -1310,8 +1315,9 @@ void SFMLGame::Draw()
 			obstacleSprite.setScale(obstacleSize.x / bounds.width, obstacleSize.y / bounds.height);
 			obstacleSprite.setPosition(objectCenterX - obstacleSprite.getGlobalBounds().width / 2.f, object.y);
 			window.draw(obstacleSprite);
-			if (object.targetLane >= 0 && (object.turnSignalTimer > 0.f || object.laneChangeTimer > 0.f) &&
-				static_cast<int>(gameElapsedSeconds * 5.f) % 2 == 0)
+			if (object.turnSignalStarted && object.targetLane >= 0 &&
+				(object.turnSignalTimer > 0.f || object.laneChangeTimer > 0.f) &&
+				static_cast<int>(gameElapsedSeconds * 8.f) % 2 == 0)
 			{
 				const float direction = object.targetLane > object.lanePosition ? 1.f : -1.f;
 				sf::CircleShape signal(9.f);

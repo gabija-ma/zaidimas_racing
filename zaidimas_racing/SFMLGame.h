@@ -27,6 +27,7 @@ private:
 		float lanePosition = 0.f;
 		float previousLanePosition = 0.f;
 		int targetLane = -1;
+		bool turnSignalStarted = false;
 		float turnSignalTimer = 0.f;
 		float laneChangeTimer = 0.f;
 	};

@@ -83,6 +83,7 @@ void RaceGame::ShowMenu()
 
 void RaceGame::StartGame()
 {
+	ClearScreen();
 	playerLane = 1;
 	lives = StartLives;
 	score = 0;
@@ -105,24 +106,6 @@ void RaceGame::StartGame()
 		{
 			char key = _getch();
 			Update(key, std::chrono::milliseconds{0});
-
-			if (gameOver)
-			{
-				while (running)
-				{
-					char answer = _getch();
-					if (answer == '\r')
-					{
-						StartGame();
-						return;
-					}
-					if (answer == 27)
-					{
-						running = false;
-						return;
-					}
-				}
-			}
 
 			if (!running)
 			{
@@ -187,13 +170,16 @@ void RaceGame::StartGame()
 				}
 			}
 
-			if (elapsedSpawn >= SpawnInterval())
+			if (!gameOver && elapsedSpawn >= SpawnInterval())
 			{
 				SpawnObject();
 				elapsedSpawn = std::chrono::milliseconds{0};
 			}
 
-			score += 1;
+			if (!gameOver)
+			{
+				++score;
+			}
 		}
 
 		Draw();
@@ -201,7 +187,20 @@ void RaceGame::StartGame()
 
 		if (gameOver)
 		{
-			Draw();
+			while (true)
+			{
+				const int answer = _getch();
+				if (answer == '\r')
+				{
+					StartGame();
+					return;
+				}
+				if (answer == 27)
+				{
+					running = false;
+					return;
+				}
+			}
 		}
 	}
 }
